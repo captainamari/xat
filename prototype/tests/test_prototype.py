@@ -55,7 +55,8 @@ class TestGreen(WithServer):
     def test_all_pass_exit_zero_and_artifacts(self):
         p, doc, junit = run_xat([BIZ], self.url)
         self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertEqual(doc["summary"], {"total": 4, "passed": 4, "failed": 0, "error": 0, "skipped": 0})
+        self.assertEqual(doc["summary"], {"total": 4, "passed": 4, "failed": 0, "error": 0, "skipped": 0,
+                                          "expected_failure": 0, "unexpected_success": 0})
         self.assertTrue(os.path.getsize(junit) > 0)
         r = by_name(doc)["test_create_then_query"]
         self.assertGreaterEqual(len(r["requests"]), 3)             # 请求链自动记录

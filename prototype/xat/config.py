@@ -35,18 +35,32 @@ def load(path=None, env=None):
         return 0
     if not os.path.exists(path):
         raise ConfigError("配置文件不存在：%s" % path)
-    with open(path, "rb") as f:
-        try:
+    try:
+        with open(path, "rb") as f:
             doc = tomllib.load(f)
-        except Exception as e:  # noqa: BLE001
-            raise ConfigError("配置文件解析失败：%s：%s" % (path, e))
-    _flatten("", doc.get("default", {}), _values)
+    except OSError as e:
+        raise ConfigError("配置文件无法读取：%s：%s" % (path, e))
+    except Exception as e:  # noqa: BLE001
+        raise ConfigError("配置文件解析失败：%s：%s" % (path, e))
+    default = _section(path, doc, "default")
+    envs = _section(path, doc, "env")
+    _flatten("", default, _values)
     if env:
-        sect = doc.get("env", {}).get(env)
+        sect = envs.get(env)
         if sect is None:
             raise ConfigError("配置文件中没有环境 %r" % env)
+        if not isinstance(sect, dict):
+            raise ConfigError("配置文件 %s：[env.%s] 必须是表（table），实际是 %s" % (path, env, type(sect).__name__))
         _flatten("", sect, _values)
     return len(_values)
+
+
+def _section(path, doc, name):
+    """顶层 default／env 必须是表；结构不对属于用户输入错误，按配置错误报告而不是崩溃。"""
+    node = doc.get(name, {})
+    if not isinstance(node, dict):
+        raise ConfigError("配置文件 %s：顶层 %r 必须是表（table），实际是 %s" % (path, name, type(node).__name__))
+    return node
 
 
 def get(key, default=None):

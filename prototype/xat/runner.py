@@ -7,15 +7,29 @@
 
 最小单元 = 一个用例的一次执行，身份为 (run_id, case_id, param_id, attempt)。param_id 预留给数据驱动，当前恒为 null。
 
-退出码：0 全部通过  1 存在断言失败  2 存在错误  3 没有收集到用例  4 配置错误  5 全部跳过
-优先级：4 > 2 > 1 > 3 > 5 > 0。
-没有执行的用例（如类级 fixture 失败）记为 error／not_run，不会被悄悄丢掉。
+退出码：0 全部通过  1 存在断言失败／意外成功  2 存在错误  3 没有收集到用例  4 配置错误  5 全部跳过
+        6 发现／运行阶段的框架内部错误  7 结果工件写入失败（结果不可信，调用方不应把本次运行当作已有结论）
+优先级：7 > 6 > 4 > 2 > 1 > 3 > 5 > 0。
+没有执行的用例（如类级 fixture 失败）记为 error／not_run，不会被悄悄丢掉；类级／模块级 SkipTest 则把其下用例记为 skipped。
+
+unittest 事件到结果的映射（JSON outcome → JUnit → 退出码）：
+  成功                  passed              <testcase/>                        不影响退出码
+  addFailure            failed              <failure>                          1
+  addError              error               <error>                            2
+  addSkip               skipped             <skipped>                          不影响（全部跳过为 5）
+  addExpectedFailure    expected_failure    <skipped message="expected failure">  不影响（unittest 语义：已知问题放行，但报告里保留真实状态）
+  addUnexpectedSuccess  unexpected_success  <failure type="unexpected_success">   1（unittest 的 wasSuccessful() 同样判为不成功）
+  未知状态              按 error 处理，不会判为通过
+
+运行分为 config → collect → run → report 四个阶段；run 对象里的 phase 记录失败发生在哪一阶段。
+结果 JSON／JUnit 先写临时文件再原子替换，不会留下写了一半的文件；写入失败以退出码 7 非成功退出。
 """
 import argparse
 import json
 import os
 import re
 import sys
+import tempfile
 import time
 import traceback
 import unittest
@@ -25,9 +39,12 @@ from . import config
 from .case import pop_ctx
 from .context import configure_run, run_info
 from .errors import CleanupError, ConfigError, TransportError
+from .redact import redact_text
 
 SCHEMA_VERSION = 1
-EXIT_OK, EXIT_FAILED, EXIT_ERROR, EXIT_NO_TESTS, EXIT_CONFIG, EXIT_ALL_SKIPPED = 0, 1, 2, 3, 4, 5
+(EXIT_OK, EXIT_FAILED, EXIT_ERROR, EXIT_NO_TESTS, EXIT_CONFIG, EXIT_ALL_SKIPPED,
+ EXIT_INTERNAL, EXIT_ARTIFACT) = 0, 1, 2, 3, 4, 5, 6, 7
+KNOWN_OUTCOMES = ("passed", "failed", "error", "skipped", "expected_failure", "unexpected_success")
 
 
 def classify(exc):
@@ -46,6 +63,7 @@ class XatResult(unittest.TestResult):
     def __init__(self, on_record=None):
         super().__init__()
         self.records = []
+        self.skipped_scopes = []     # 类级／模块级 SkipTest：[(unittest 给出的描述, 原因)]
         self._cur = None
         self._on_record = on_record
 
@@ -70,8 +88,8 @@ class XatResult(unittest.TestResult):
         exc = err[1]
         cls = classify(exc)
         cur["issues"].append({
-            "class": cls, "type": type(exc).__name__, "message": str(exc),
-            "traceback": "".join(traceback.format_exception(*err)),
+            "class": cls, "type": type(exc).__name__, "message": redact_text(str(exc)),
+            "traceback": redact_text("".join(traceback.format_exception(*err))),
         })
         if cur["failure_class"] is None:    # 主失败 = 第一个问题；清理失败不覆盖它
             cur["failure_class"] = cls
@@ -93,10 +111,45 @@ class XatResult(unittest.TestResult):
         if err is not None:
             self._issue(test, err, "failed" if issubclass(err[0], AssertionError) else "error")
 
+    def _in_case(self, test):
+        return self._cur is not None and self._cur["case_id"] == test.id()
+
     def addSkip(self, test, reason):
         super().addSkip(test, reason)
+        if not self._in_case(test):
+            # 类级／模块级跳过（setUpClass／setUpModule 抛 SkipTest）：此时没有 startTest，没有“当前用例”。
+            # 其下用例在 run() 收尾时记为 skipped，见 _fill_unexecuted。
+            self.skipped_scopes.append((str(test), reason))
+            return
         self._cur["outcome"] = "skipped"
         self._cur["skip_reason"] = reason
+
+    def addExpectedFailure(self, test, err):
+        """预期失败：按 unittest 语义放行（不影响退出码），但报告里保留真实状态，不记为普通 passed。"""
+        super().addExpectedFailure(test, err)
+        if not self._in_case(test):
+            return
+        exc = err[1]
+        self._cur["expected_failure"] = {
+            "type": type(exc).__name__, "message": redact_text(str(exc)),
+            "traceback": redact_text("".join(traceback.format_exception(*err))),
+        }
+        if self._cur["outcome"] == "passed":
+            self._cur["outcome"] = "expected_failure"
+
+    def addUnexpectedSuccess(self, test):
+        """意外成功：与 unittest 一致，视为不成功（wasSuccessful() 为 False），记为失败类问题。"""
+        super().addUnexpectedSuccess(test)
+        if not self._in_case(test):
+            return
+        self._cur["issues"].append({
+            "class": "unexpected_success", "type": "UnexpectedSuccess",
+            "message": "用例标记为 expectedFailure，但执行成功了：预期的失败没有出现", "traceback": "",
+        })
+        if self._cur["failure_class"] is None:
+            self._cur["failure_class"] = "unexpected_success"
+        if self._cur["outcome"] == "passed":
+            self._cur["outcome"] = "unexpected_success"
 
     def stopTest(self, test):
         super().stopTest(test)
@@ -117,16 +170,30 @@ class Events:
     """逐条追加的 JSON Lines。每条写完立即 flush，进程被强杀时已完成的用例不丢。"""
 
     def __init__(self, path):
-        self.f = open(path, "a", encoding="utf-8") if path else None
+        self.f = None
+        self.error = None        # 事件文件的写入问题；由 _finish 并入结果，使退出码非成功
+        if path:
+            try:
+                self.f = open(path, "a", encoding="utf-8")
+            except OSError as e:
+                self.error = "事件文件无法打开：%s：%s" % (path, e)
 
     def write(self, obj):
         if self.f:
-            self.f.write(json.dumps(obj, ensure_ascii=False) + "\n")
-            self.f.flush()
+            try:
+                self.f.write(json.dumps(obj, ensure_ascii=False) + "\n")
+                self.f.flush()
+            except OSError as e:
+                self.error = self.error or "事件文件写入失败：%s" % e
+                self.close()
 
     def close(self):
         if self.f:
-            self.f.close()
+            try:
+                self.f.close()
+            except OSError:
+                pass
+            self.f = None
 
 
 def _flatten(suite):
@@ -148,11 +215,20 @@ def _package_root(path):
 
 
 def collect(paths, pattern="test*.py", k=None):
-    """收集用例。同一个用例无论按目录还是按单个文件收集，用例 ID 都相同（含包名前缀）。"""
+    """收集用例。同一个用例无论按目录还是按单个文件收集，用例 ID 都相同（含包名前缀）。
+    非法的 -k 正则属于用户输入错误，抛 ConfigError；模块导入失败由 unittest 生成会报告为 error 的用例，不会丢失。"""
+    rx = None
+    if k:
+        try:
+            rx = re.compile(k)
+        except re.error as e:
+            raise ConfigError("-k 不是合法的正则表达式 %r：%s" % (k, e))
     loader = unittest.TestLoader()
     suite = unittest.TestSuite()
     for p in paths:
         p = os.path.abspath(p)
+        if not os.path.exists(p):
+            raise ConfigError("路径不存在：%s" % p)
         if os.path.isdir(p):
             top = _package_root(os.path.join(p, "_"))[0] if os.path.exists(os.path.join(p, "__init__.py")) else p
             if top not in sys.path:
@@ -164,8 +240,7 @@ def collect(paths, pattern="test*.py", k=None):
                 sys.path.insert(0, top)
             suite.addTests(loader.loadTestsFromName(name))
     tests = list(_flatten(suite))
-    if k:
-        rx = re.compile(k)
+    if rx is not None:
         tests = [t for t in tests if rx.search(t.id())]
     return tests
 
@@ -176,35 +251,65 @@ def exit_code(records):
     classes = [r["failure_class"] for r in records]
     if "configuration" in classes:
         return EXIT_CONFIG
-    if any(r["outcome"] == "error" for r in records):
+    # 未知状态一律保守地按错误处理，绝不判为通过
+    if any(r["outcome"] == "error" or r["outcome"] not in KNOWN_OUTCOMES for r in records):
         return EXIT_ERROR
-    if any(r["outcome"] == "failed" for r in records):
+    if any(r["outcome"] in ("failed", "unexpected_success") for r in records):
         return EXIT_FAILED
     if all(r["outcome"] == "skipped" for r in records):
         return EXIT_ALL_SKIPPED
     return EXIT_OK
 
 
+def _atomic_write(path, write):
+    """先写同目录临时文件再原子替换：读取方要么看到完整的新文件，要么看到旧文件，不会读到写了一半的内容。"""
+    directory = os.path.dirname(os.path.abspath(path))
+    fd, tmp = tempfile.mkstemp(prefix=".xat-", suffix=".tmp", dir=directory)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            write(f)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
+
+
 def write_junit(path, records):
+    def n(*outcomes):
+        return str(sum(r["outcome"] in outcomes for r in records))
+
+    unknown = [r for r in records if r["outcome"] not in KNOWN_OUTCOMES]
     suite = ET.Element("testsuite", name="xat", tests=str(len(records)),
-                       failures=str(sum(r["outcome"] == "failed" for r in records)),
-                       errors=str(sum(r["outcome"] == "error" for r in records)),
-                       skipped=str(sum(r["outcome"] == "skipped" for r in records)))
+                       failures=n("failed", "unexpected_success"),
+                       errors=str(int(n("error")) + len(unknown)),
+                       skipped=n("skipped", "expected_failure"))
     for r in records:
         mod, _, name = r["case_id"].rpartition(".")
         tc = ET.SubElement(suite, "testcase", classname=mod, name=name, time=str(r.get("duration_ms", 0) / 1000))
-        if r["outcome"] == "skipped":
+        outcome = r["outcome"]
+        if outcome == "skipped":
             ET.SubElement(tc, "skipped", message=r.get("skip_reason", ""))
+        elif outcome == "expected_failure":      # 保留真实状态：JUnit 里是带标记的 skipped，而不是普通通过
+            ef = r.get("expected_failure", {})
+            el = ET.SubElement(tc, "skipped", message="expected failure: %s" % ef.get("message", "")[:400],
+                               type="expected_failure")
+            el.text = ef.get("traceback", "")
+        elif outcome not in KNOWN_OUTCOMES:
+            ET.SubElement(tc, "error", message="未知结果状态 %r，按错误处理" % (outcome,), type="unknown_outcome")
         for i in r["issues"]:
-            tag = "failure" if r["outcome"] == "failed" and i is r["issues"][0] else "error"
+            tag = "failure" if outcome in ("failed", "unexpected_success") and i is r["issues"][0] else "error"
             el = ET.SubElement(tc, tag, message=i["message"][:500], type="%s/%s" % (i["class"], i["type"]))
             el.text = i["traceback"]
-    ET.ElementTree(suite).write(path, encoding="utf-8", xml_declaration=True)
+    tree = ET.ElementTree(suite)
+    _atomic_write(path, lambda f: tree.write(f, encoding="utf-8", xml_declaration=True))
 
 
 def report(records, out=sys.stderr):
     for r in records:
-        if r["outcome"] in ("passed", "skipped"):
+        if r["outcome"] in ("passed", "skipped", "expected_failure"):
             continue
         out.write("\n[%s/%s] %s\n" % (r["outcome"].upper(), r["failure_class"], r["case_id"]))
         for i in r["issues"]:
@@ -217,32 +322,81 @@ def report(records, out=sys.stderr):
                     c["elapsed_ms"], " " + c["error"] if c.get("error") else ""))
 
 
-def _finish(records, code, started, error, result_json, junit, ev):
-    info = run_info()
-    summary = {
-        "total": len(records),
-        "passed": sum(r["outcome"] == "passed" for r in records),
-        "failed": sum(r["outcome"] == "failed" for r in records),
-        "error": sum(r["outcome"] == "error" for r in records),
-        "skipped": sum(r["outcome"] == "skipped" for r in records),
+def _summary(records):
+    def n(outcome):
+        return sum(r["outcome"] == outcome for r in records)
+
+    known = sum(n(o) for o in KNOWN_OUTCOMES)
+    return {
+        "total": len(records), "passed": n("passed"), "failed": n("failed"),
+        "error": n("error") + (len(records) - known),     # 未知状态按错误统计
+        "skipped": n("skipped"), "expected_failure": n("expected_failure"),
+        "unexpected_success": n("unexpected_success"),
     }
+
+
+def _finish(records, code, started, error, result_json, junit, ev, phase=None):
+    """写出全部工件并返回最终退出码。任何一份工件写不出来，退出码都是 EXIT_ARTIFACT，绝不当作成功。"""
+    info = run_info()
+    summary = _summary(records)
+    artifact_errors = []
+    if junit:
+        try:
+            write_junit(junit, records)
+        except Exception as e:  # noqa: BLE001
+            artifact_errors.append("JUnit 写入失败：%s：%s" % (junit, e))
+    ev.write({"event": "run_end", "exit_code": code, "summary": summary, "error": error})
+    if ev.error:
+        artifact_errors.append(ev.error)
+    if artifact_errors:
+        code, error = EXIT_ARTIFACT, "; ".join(filter(None, [error] + artifact_errors))
+        phase = "report"
     doc = {"schema_version": SCHEMA_VERSION,
            "run": {"run_id": info["run_id"], "attempt": info["attempt"], "started_at": started,
-                   "finished_at": time.time(), "exit_code": code, "error": error},
+                   "finished_at": time.time(), "exit_code": code, "error": error, "phase": phase},
            "summary": summary, "cases": records}
     if result_json:
-        with open(result_json, "w", encoding="utf-8") as f:
-            json.dump(doc, f, ensure_ascii=False, indent=2)
-    if junit:
-        write_junit(junit, records)
-    ev.write({"event": "run_end", "exit_code": code, "summary": summary, "error": error})
+        try:
+            _atomic_write(result_json, lambda f: f.write(json.dumps(doc, ensure_ascii=False, indent=2).encode("utf-8")))
+        except Exception as e:  # noqa: BLE001
+            code = EXIT_ARTIFACT
+            artifact_errors.append("结果 JSON 写入失败：%s：%s" % (result_json, e))
+    for msg in artifact_errors:
+        sys.stderr.write("工件错误：%s\n" % msg)
     report(records)
     sys.stderr.write("\n%s  退出码=%d\n" % ("  ".join("%s=%d" % kv for kv in summary.items()), code))
     return code
 
 
+def _fill_unexecuted(result, tests):
+    """没有执行的用例不能悄悄消失。
+    - 类级／模块级 SkipTest：其下用例记为 skipped，原因取自 unittest 给出的跳过原因；
+    - 类级／模块级 fixture 失败：unittest 直接跳过其余用例，记为 error／not_run。"""
+    skip_prefixes = []
+    for desc, reason in result.skipped_scopes:
+        m = re.match(r"(?:setUpClass|setUpModule) \((.+)\)$", desc)
+        if m:
+            skip_prefixes.append((m.group(1) + ".", reason))
+    executed = {r["case_id"] for r in result.records}
+    for t in tests:
+        if t.id() in executed:
+            continue
+        reason = next((r for prefix, r in skip_prefixes if t.id().startswith(prefix)), None)
+        if reason is not None:
+            rec = result._new_record(t.id(), outcome="skipped", duration_ms=0.0, skip_reason=reason, scope="fixture")
+        else:
+            rec = result._new_record(t.id(), outcome="error", failure_class="not_run", duration_ms=0.0,
+                                     issues=[{"class": "not_run", "type": "NotRun",
+                                              "message": "未执行：所在类或模块的 fixture 失败（见同一次运行中的 fixture 错误）",
+                                              "traceback": ""}])
+        result._emit(rec)
+
+
 def run(paths, k=None, cases=None, config_file=None, env=None, result_json=None, junit=None,
         pattern="test*.py", run_id=None, attempt=1, events=None):
+    """四个阶段：config → collect → run → report。每个阶段的失败都有明确的来源（run.phase）与退出码，
+    且尽可能写出结果文档：用户输入错误（配置、-k、路径、--case）为 EXIT_CONFIG；
+    框架或发现阶段的意外异常为 EXIT_INTERNAL；工件写不出来为 EXIT_ARTIFACT。"""
     configure_run(run_id, attempt)
     started = time.time()
     ev = Events(events)
@@ -251,16 +405,25 @@ def run(paths, k=None, cases=None, config_file=None, env=None, result_json=None,
             config.load(config_file, env)
         except ConfigError as e:
             sys.stderr.write("配置错误：%s\n" % e)
-            return _finish([], EXIT_CONFIG, started, str(e), result_json, junit, ev)
+            return _finish([], EXIT_CONFIG, started, str(e), result_json, junit, ev, phase="config")
 
-        tests = collect(paths, pattern=pattern, k=k)
+        try:
+            tests = collect(paths, pattern=pattern, k=k)
+        except ConfigError as e:
+            sys.stderr.write("配置错误：%s\n" % e)
+            return _finish([], EXIT_CONFIG, started, str(e), result_json, junit, ev, phase="collect")
+        except Exception as e:  # noqa: BLE001 - 发现阶段的意外异常也必须有结构化结果
+            msg = redact_text("发现用例失败：%s: %s" % (type(e).__name__, e))
+            sys.stderr.write("%s\n%s" % (msg, redact_text(traceback.format_exc())))
+            return _finish([], EXIT_INTERNAL, started, msg, result_json, junit, ev, phase="collect")
+
         if cases:
             known = {t.id() for t in tests}
             missing = [c for c in cases if c not in known]
             if missing:
                 msg = "指定的用例不存在：%s" % ", ".join(missing)
                 sys.stderr.write("配置错误：%s\n" % msg)
-                return _finish([], EXIT_CONFIG, started, msg, result_json, junit, ev)
+                return _finish([], EXIT_CONFIG, started, msg, result_json, junit, ev, phase="collect")
             wanted = set(cases)
             tests = [t for t in tests if t.id() in wanted]
 
@@ -268,19 +431,16 @@ def run(paths, k=None, cases=None, config_file=None, env=None, result_json=None,
         ev.write({"event": "run_start", "run_id": info["run_id"], "attempt": info["attempt"],
                   "total": len(tests), "case_ids": [t.id() for t in tests]})
         result = XatResult(on_record=lambda rec: ev.write({"event": "case_end", "record": rec}))
-        unittest.TestSuite(tests).run(result)
+        try:
+            unittest.TestSuite(tests).run(result)
+        except Exception as e:  # noqa: BLE001 - 运行器自身出错：保留已有记录，退出码标明是框架问题
+            msg = redact_text("运行阶段框架错误：%s: %s" % (type(e).__name__, e))
+            sys.stderr.write("%s\n%s" % (msg, redact_text(traceback.format_exc())))
+            return _finish(result.records, EXIT_INTERNAL, started, msg, result_json, junit, ev, phase="run")
 
-        # 没有执行的用例不能悄悄消失：类级／模块级 fixture 失败时 unittest 会直接跳过其余用例
-        executed = {r["case_id"] for r in result.records}
-        for t in tests:
-            if t.id() not in executed:
-                rec = result._new_record(t.id(), outcome="error", failure_class="not_run", duration_ms=0.0,
-                                         issues=[{"class": "not_run", "type": "NotRun",
-                                                  "message": "未执行：所在类或模块的 fixture 失败（见同一次运行中的 fixture 错误）",
-                                                  "traceback": ""}])
-                result._emit(rec)
+        _fill_unexecuted(result, tests)
         records = result.records
-        return _finish(records, exit_code(records), started, None, result_json, junit, ev)
+        return _finish(records, exit_code(records), started, None, result_json, junit, ev, phase="report")
     finally:
         ev.close()
 

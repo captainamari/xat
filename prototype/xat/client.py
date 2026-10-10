@@ -21,7 +21,8 @@ from . import config, hooks
 from .context import Call, current
 from .data import Data, wrap
 from .errors import ConfigError, ExpectationError, TransportError
-from .redact import redact_headers, redact_obj, summarize_body, truncate
+from .redact import (redact_headers, redact_params, redact_text, redact_url, summarize_body,
+                     summarize_request_body, truncate)
 
 Parsed = namedtuple("Parsed", "ok code message data")
 
@@ -45,6 +46,7 @@ class Request:
     json: object = None
     data: object = None
     timeout: float = 10.0
+    session_key: Optional[str] = None   # 由 Service 设置：同一个键共用一个 HTTP 会话（连接、cookie），见 Service.session_scope
 
 
 @dataclass
@@ -62,20 +64,53 @@ class Transport:
         raise NotImplementedError
 
 
-# 连接层重试次数：只覆盖“连接建立失败”（DNS、建立连接、连接超时），请求尚未送达服务端，重试不会重复产生副作用。
+# 底层（urllib3）重试次数：只覆盖“连接建立失败”（DNS、建立连接、连接超时），请求尚未送达服务端，重试不会重复产生副作用。
+# 其余一律不重试：读取失败、连接中断、TLS 失败、其他错误可能发生在请求送达之后；状态码（含 Retry-After）也不重试。
 # 默认 1：实测（Windows，目标端口无人监听）每次尝试约 2 秒，重试 3 次会让一次失败的请求耗时 8 秒；
 # 目标不可达时，每个请求的失败耗时是 (1+重试次数) 倍。
 CONNECT_RETRIES = 1
+
+
+def _new_retry():
+    """显式列出各错误类别的重试次数；不使用整数简写，因为 max_retries=N 还会按 Retry-After 重试 GET 等请求。"""
+    from urllib3.util.retry import Retry
+    return Retry(total=CONNECT_RETRIES, connect=CONNECT_RETRIES,
+                 read=False, other=0, redirect=0, status=0,
+                 status_forcelist=(), respect_retry_after_header=False, raise_on_status=False)
 
 
 def _new_http_session():
     import requests
     from requests.adapters import HTTPAdapter
     session = requests.Session()
-    adapter = HTTPAdapter(max_retries=CONNECT_RETRIES)   # requests 文档：仅 DNS 失败、建立连接、连接超时
+    adapter = HTTPAdapter(max_retries=_new_retry())
     session.mount("http://", adapter)
     session.mount("https://", adapter)
     return session
+
+
+def _classify_requests_error(e):
+    """把 requests 异常归类，核心问题是：请求是否可能已被服务端处理。只有确认未送达才归为 connect。"""
+    import requests
+    from urllib3.exceptions import ConnectTimeoutError, MaxRetryError, NewConnectionError
+    ex = requests.exceptions
+    if isinstance(e, ex.SSLError):
+        return "tls", "TLS 失败（证书校验或握手）"
+    if isinstance(e, ex.ConnectTimeout):
+        return "connect", "连接超时（请求未送达）"
+    if isinstance(e, requests.Timeout):
+        return "timeout", "请求超时（请求可能已送达，执行结果未知）"
+    invalid = tuple(getattr(ex, n) for n in ("InvalidURL", "MissingSchema", "InvalidSchema", "InvalidHeader",
+                                              "InvalidProxyURL", "URLRequired") if hasattr(ex, n))
+    if isinstance(e, invalid):
+        return "invalid", "请求不合法（未发出）"
+    if isinstance(e, ex.ConnectionError) and not isinstance(e, ex.ProxyError):
+        reason = e.args[0] if e.args else None
+        if isinstance(reason, MaxRetryError):
+            reason = reason.reason
+        if isinstance(reason, (NewConnectionError, ConnectTimeoutError)):
+            return "connect", "连接失败（请求未送达）"
+    return "aborted", "连接中断（请求可能已送达，执行结果未知）"
 
 
 class HttpTransport(Transport):
@@ -85,8 +120,10 @@ class HttpTransport(Transport):
       client_cert  客户端证书：证书文件路径，或 (证书路径, 私钥路径)
       verify       True（默认，校验服务端证书）、False，或 CA 文件路径
     未知的参数会在构造时抛 TypeError，不会被静默忽略。
-    同一用例内的请求共用一个会话（复用连接、保持 cookie）；不同用例互不可见，用例结束时关闭。
+    会话（连接复用、cookie）按用例隔离，用例结束时关闭；同一用例内，不同服务／不同鉴权身份默认各用各的会话，
+    互不携带对方的 cookie，需要共享时在 Service 上设置相同的 session_scope。
     默认不跟随重定向（2026-10-09 决定）：3xx 响应原样返回，用例可直接断言 status_code 与 Location 头。
+    错误分类（TransportError.kind）见 errors.TransportError：只有 connect 表示请求确认未送达。
     """
 
     def __init__(self, client_cert=None, verify=True):
@@ -95,18 +132,15 @@ class HttpTransport(Transport):
 
     def send(self, req):
         import requests
-        session = current().scoped("http.session", _new_http_session)
+        session = current().scoped("http.session:%s" % (req.session_key or "default"), _new_http_session)
         t0 = time.perf_counter()
         try:
             r = session.request(req.method, req.url, headers=req.headers, params=req.params,
                                 json=req.json, data=req.data, timeout=req.timeout,
                                 cert=self.client_cert, verify=self.verify, allow_redirects=False)
-        except requests.Timeout as e:
-            raise TransportError("请求超时（%ss）：%s" % (req.timeout, e), kind="timeout")
-        except requests.exceptions.SSLError as e:
-            raise TransportError("TLS 失败（证书校验或握手）：%s" % e, kind="tls")
         except requests.RequestException as e:
-            raise TransportError("连接失败：%s" % e, kind="connect")
+            kind, label = _classify_requests_error(e)
+            raise TransportError("%s：%s" % (label, redact_text(str(e))), kind=kind) from e
         return RawResponse(r.status_code, dict(r.headers), r.content, (time.perf_counter() - t0) * 1000)
 
 
@@ -217,6 +251,12 @@ class Service:
     auth = None
     transport = None
     trace_header = "traceparent"   # 设为 None 则不注入
+    # HTTP 会话（连接复用、cookie）的共享范围。None（默认）：按“服务 + 目标源 + 鉴权对象”隔离，
+    # 同一用例里换服务、换身份（using(auth=...)）都不会带上对方的 cookie；
+    # 设为同一个字符串的服务共用一个会话，用于需要共享登录态的场景。
+    # 注意区分两层复用：HTTP 会话按用例隔离、随用例关闭；业务 token 缓存（如 Auth 里的类属性）是进程级的，
+    # 跨用例共享，由 Auth 实现自己负责失效与刷新。
+    session_scope = None
 
     def __init__(self, **overrides):
         for k, v in overrides.items():
@@ -259,11 +299,18 @@ class Service:
             return path, _origin(path) == _origin(base)
         return self._base() + path, True
 
+    def _session_key(self, url):
+        if self.session_scope is not None:
+            return "scope:%s" % self.session_scope
+        scheme, host, port = _origin(url)
+        return "svc:%s|%s://%s:%s|auth:%s" % (self.name or type(self).__name__, scheme, host, port,
+                                              id(self.auth) if self.auth is not None else "none")
+
     def request(self, method, path, *, params=None, json=None, data=None, headers=None, timeout=None):
         ctx = current()
         url, same_origin = self._resolve(path)
         req = Request(method.upper(), url, dict(headers or {}), params, json, data,
-                      timeout if timeout is not None else self.timeout)
+                      timeout if timeout is not None else self.timeout, self._session_key(url))
         seq, span = ctx.next_seq(), secrets.token_hex(8)
         if self.trace_header:
             req.headers.setdefault(self.trace_header, "00-%s-%s-01" % (ctx.trace_id, span))
@@ -272,21 +319,25 @@ class Service:
         req = self.prepare(req) or req
         hooks.emit("request_before", ctx, req)
 
+        # 记录的是实际发送的内容（prepare、钩子之后），统一经 redact 模块脱敏
+        body, body_type = summarize_request_body(req.json, req.data, req.headers)
         req_summary = {
             "headers": redact_headers(req.headers),
-            "params": req.params,
-            "body": truncate(_json.dumps(redact_obj(req.json), ensure_ascii=False)) if req.json is not None else None,
+            "params": redact_params(req.params),
+            "body": body,
+            "body_type": body_type,
         }
+        logged_url = redact_url(req.url)
         t0 = time.perf_counter()
         try:
             raw = (self.transport or _default_transport).send(req)
         except TransportError as e:
-            call = Call(seq, span, req.method, req.url, None, (time.perf_counter() - t0) * 1000,
-                        req_summary, None, error="%s: %s" % (e.kind, e))
+            call = Call(seq, span, req.method, logged_url, None, (time.perf_counter() - t0) * 1000,
+                        req_summary, None, error="%s: %s" % (e.kind, redact_text(str(e))))
             ctx.calls.append(call)
             hooks.emit("call_done", ctx, call)
             raise
-        call = Call(seq, span, req.method, req.url, raw.status_code, raw.elapsed_ms, req_summary,
+        call = Call(seq, span, req.method, logged_url, raw.status_code, raw.elapsed_ms, req_summary,
                     {"status_code": raw.status_code,
                      "body": summarize_body(raw.body.decode("utf-8", errors="replace"))})
         ctx.calls.append(call)
