@@ -82,6 +82,15 @@ class XatResult(unittest.TestResult):
         super().startTest(test)
         self._cur = self._new_record(test.id(), _t0=time.perf_counter())
 
+    # 同一个用例可能先后收到多个事件（如子测试失败后又 skipTest、用例体通过后清理出错）。
+    # 结论只能“变得更严重”，不能被后来的较轻事件覆盖：失败之后的跳过不能把失败改写成 skipped。
+    _SEVERITY = {"passed": 0, "expected_failure": 1, "skipped": 2, "unexpected_success": 3, "failed": 4, "error": 5}
+
+    @classmethod
+    def _escalate(cls, rec, outcome):
+        if cls._SEVERITY.get(outcome, 99) > cls._SEVERITY.get(rec["outcome"], 99):
+            rec["outcome"] = outcome
+
     def _issue(self, test, err, outcome):
         orphan = self._cur is None   # 没有对应的 startTest：类级／模块级 fixture 的错误
         cur = self._new_record(str(test), scope="fixture", duration_ms=0.0) if orphan else self._cur
@@ -93,8 +102,7 @@ class XatResult(unittest.TestResult):
         })
         if cur["failure_class"] is None:    # 主失败 = 第一个问题；清理失败不覆盖它
             cur["failure_class"] = cls
-        if outcome == "error" or cur["outcome"] == "passed":
-            cur["outcome"] = outcome
+        self._escalate(cur, outcome)
         if orphan:
             self._emit(cur)
 
@@ -116,12 +124,13 @@ class XatResult(unittest.TestResult):
 
     def addSkip(self, test, reason):
         super().addSkip(test, reason)
+        reason = redact_text(reason)         # 跳过原因是自由文本，同样可能带出凭证
         if not self._in_case(test):
             # 类级／模块级跳过（setUpClass／setUpModule 抛 SkipTest）：此时没有 startTest，没有“当前用例”。
             # 其下用例在 run() 收尾时记为 skipped，见 _fill_unexecuted。
             self.skipped_scopes.append((str(test), reason))
             return
-        self._cur["outcome"] = "skipped"
+        self._escalate(self._cur, "skipped")
         self._cur["skip_reason"] = reason
 
     def addExpectedFailure(self, test, err):
@@ -134,8 +143,7 @@ class XatResult(unittest.TestResult):
             "type": type(exc).__name__, "message": redact_text(str(exc)),
             "traceback": redact_text("".join(traceback.format_exception(*err))),
         }
-        if self._cur["outcome"] == "passed":
-            self._cur["outcome"] = "expected_failure"
+        self._escalate(self._cur, "expected_failure")
 
     def addUnexpectedSuccess(self, test):
         """意外成功：与 unittest 一致，视为不成功（wasSuccessful() 为 False），记为失败类问题。"""
@@ -148,8 +156,7 @@ class XatResult(unittest.TestResult):
         })
         if self._cur["failure_class"] is None:
             self._cur["failure_class"] = "unexpected_success"
-        if self._cur["outcome"] == "passed":
-            self._cur["outcome"] = "unexpected_success"
+        self._escalate(self._cur, "unexpected_success")
 
     def stopTest(self, test):
         super().stopTest(test)
@@ -241,8 +248,15 @@ def collect(paths, pattern="test*.py", k=None):
             suite.addTests(loader.loadTestsFromName(name))
     tests = list(_flatten(suite))
     if rx is not None:
-        tests = [t for t in tests if rx.search(t.id())]
+        # 加载失败（导入错误等）的占位用例不参与过滤：它们代表“该文件里的用例根本没能收集”，
+        # 被 -k 悄悄滤掉会让一份坏文件变成绿色。
+        tests = [t for t in tests if is_load_failure(t) or rx.search(t.id())]
     return tests
+
+
+def is_load_failure(test):
+    """unittest 为导入失败等收集错误生成的占位用例（运行时会报告为 error）。"""
+    return type(test).__name__ == "_FailedTest"
 
 
 def exit_code(records):
@@ -336,36 +350,58 @@ def _summary(records):
 
 
 def _finish(records, code, started, error, result_json, junit, ev, phase=None):
-    """写出全部工件并返回最终退出码。任何一份工件写不出来，退出码都是 EXIT_ARTIFACT，绝不当作成功。"""
+    """写出全部工件并返回最终退出码。任何一份工件写不出来，退出码都是 EXIT_ARTIFACT，绝不当作成功。
+
+    结束状态（退出码、错误原因）对外有三处出口：结果 JSON、事件文件的 run_end、进程退出码。
+    它们必须一致，所以顺序是：JUnit → 结果 JSON → run_end 事件；任何一步失败都把最终状态改为 EXIT_ARTIFACT，
+    并回头修正已写出的出口——JSON 已落盘则原子重写；重写也失败时删除它，宁可没有结果文件，也不留下与退出码矛盾的文件。
+    """
     info = run_info()
     summary = _summary(records)
-    artifact_errors = []
+    state = {"code": code, "error": error, "phase": phase, "problems": []}
+
+    def fail(msg):
+        state["problems"].append(msg)
+        state.update(code=EXIT_ARTIFACT, phase="report",
+                     error="; ".join(filter(None, [error] + state["problems"])))
+
+    def write_json():
+        doc = {"schema_version": SCHEMA_VERSION,
+               "run": {"run_id": info["run_id"], "attempt": info["attempt"], "started_at": started,
+                       "finished_at": time.time(), "exit_code": state["code"], "error": state["error"],
+                       "phase": state["phase"]},
+               "summary": summary, "cases": records}
+        _atomic_write(result_json, lambda f: f.write(json.dumps(doc, ensure_ascii=False, indent=2).encode("utf-8")))
+
     if junit:
         try:
             write_junit(junit, records)
         except Exception as e:  # noqa: BLE001
-            artifact_errors.append("JUnit 写入失败：%s：%s" % (junit, e))
-    ev.write({"event": "run_end", "exit_code": code, "summary": summary, "error": error})
-    if ev.error:
-        artifact_errors.append(ev.error)
-    if artifact_errors:
-        code, error = EXIT_ARTIFACT, "; ".join(filter(None, [error] + artifact_errors))
-        phase = "report"
-    doc = {"schema_version": SCHEMA_VERSION,
-           "run": {"run_id": info["run_id"], "attempt": info["attempt"], "started_at": started,
-                   "finished_at": time.time(), "exit_code": code, "error": error, "phase": phase},
-           "summary": summary, "cases": records}
+            fail("JUnit 写入失败：%s：%s" % (junit, e))
+    json_written = False
     if result_json:
         try:
-            _atomic_write(result_json, lambda f: f.write(json.dumps(doc, ensure_ascii=False, indent=2).encode("utf-8")))
+            write_json()
+            json_written = True
         except Exception as e:  # noqa: BLE001
-            code = EXIT_ARTIFACT
-            artifact_errors.append("结果 JSON 写入失败：%s：%s" % (result_json, e))
-    for msg in artifact_errors:
+            fail("结果 JSON 写入失败：%s：%s" % (result_json, e))
+    ev.write({"event": "run_end", "exit_code": state["code"], "summary": summary, "error": state["error"]})
+    if ev.error and state["code"] != EXIT_ARTIFACT:
+        fail(ev.error)
+        if json_written:                      # JSON 里还是旧的退出码，必须同步
+            try:
+                write_json()
+            except Exception as e:  # noqa: BLE001
+                state["problems"].append("结果 JSON 重写失败：%s" % e)
+                try:
+                    os.remove(result_json)
+                except OSError:
+                    pass
+    for msg in state["problems"]:
         sys.stderr.write("工件错误：%s\n" % msg)
     report(records)
-    sys.stderr.write("\n%s  退出码=%d\n" % ("  ".join("%s=%d" % kv for kv in summary.items()), code))
-    return code
+    sys.stderr.write("\n%s  退出码=%d\n" % ("  ".join("%s=%d" % kv for kv in summary.items()), state["code"]))
+    return state["code"]
 
 
 def _fill_unexecuted(result, tests):
@@ -425,7 +461,7 @@ def run(paths, k=None, cases=None, config_file=None, env=None, result_json=None,
                 sys.stderr.write("配置错误：%s\n" % msg)
                 return _finish([], EXIT_CONFIG, started, msg, result_json, junit, ev, phase="collect")
             wanted = set(cases)
-            tests = [t for t in tests if t.id() in wanted]
+            tests = [t for t in tests if t.id() in wanted or is_load_failure(t)]
 
         info = run_info()
         ev.write({"event": "run_start", "run_id": info["run_id"], "attempt": info["attempt"],

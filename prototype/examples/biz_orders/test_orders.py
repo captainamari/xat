@@ -9,7 +9,7 @@ class OrderTests(xat.TestCase):
         self.defer(orders.cancel, id=order.id)           # 创建成功后立刻登记清理
 
         self.assertEqual(order.status, "CREATED")
-        self.assertEqual(order.total, 2 * 100)            # 业务预期写在断言里，不由 API 层计算
+        self.assertEqual(order.total, 2 * 100, "2 件 A-1 的订单总价")   # 业务预期写在断言里，不由 API 层计算；第三个参数是失败时的说明
 
         self.wait_until(lambda: orders.get(id=order.id).data.status == "PAID", timeout=5, desc="订单变为 PAID")
         self.assertEqual(orders.get(id=order.id).data.total, 200)

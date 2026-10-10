@@ -81,3 +81,22 @@ def make_server(defect=None, token="t0k3n", port=0):
     server.orders = orders
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server, "http://127.0.0.1:%d" % server.server_address[1]
+
+
+if __name__ == "__main__":
+    # 手动启动示例服务：python examples/order_service.py [--port 8080] [--token demo-token] [--defect wrong_total]
+    import argparse
+
+    ap = argparse.ArgumentParser(description="虚构的订单服务（xat 示例的被测对象）")
+    ap.add_argument("--port", type=int, default=8080)
+    ap.add_argument("--token", default="demo-token", help="合法的 Bearer token，测试侧用环境变量 ORDER_TOKEN 提供同一个值")
+    ap.add_argument("--defect", choices=["wrong_total", "drop_field", "no_auth_check"],
+                    help="注入一个缺陷，用来观察 xat 如何报告失败")
+    a = ap.parse_args()
+    _server, _url = make_server(defect=a.defect, token=a.token, port=a.port)
+    print("订单服务已启动：%s（token=%s，缺陷=%s）；Ctrl+C 退出" % (_url, a.token, a.defect or "无"), flush=True)
+    try:
+        while True:
+            time.sleep(3600)
+    except KeyboardInterrupt:
+        _server.shutdown()

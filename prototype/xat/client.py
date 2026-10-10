@@ -318,6 +318,10 @@ class Service:
             self.auth.apply(req, ctx)
         req = self.prepare(req) or req
         hooks.emit("request_before", ctx, req)
+        if req.json is not None and req.data is not None:
+            # requests 在两者并存时会悄悄忽略 json，测到的就不是用例写的内容。简单规则：并存即报错。
+            raise ValueError("请求同时设置了 json 与 data，只能二选一（如果是 prepare／钩子里把 json 转成了 data，"
+                             "请同时把 req.json 置为 None）")
 
         # 记录的是实际发送的内容（prepare、钩子之后），统一经 redact 模块脱敏
         body, body_type = summarize_request_body(req.json, req.data, req.headers)
