@@ -56,3 +56,5 @@ python -m unittest discover -s tests -v
 现行用法见 [接入说明](INTEGRATION.md)，支持边界见 [支持范围](SUPPORT.md)。
 
 本页示例名称已同步到当前 API；初始版本的历史验证记录保持原结果。命名迁移见 [0.3.0 说明](NAMING_JSON_LOGGING.md)。
+
+当前命令与并发行为见 [0.4.0 运行器说明](RUNNER.md)。上面的历史验证记录保留原版本结果。

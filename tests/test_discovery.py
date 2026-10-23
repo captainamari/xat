@@ -23,7 +23,7 @@ class DiscoveryTests(unittest.TestCase):
     def run_cli(self, path):
         env = dict(os.environ, PYTHONIOENCODING="utf-8")
         env.pop("PYTHONPATH", None)
-        return subprocess.run([sys.executable, "-m", "xat", "run", str(path), "-v"],
+        return subprocess.run([sys.executable, "-m", "xat", str(path), "-v"],
                               cwd=self.folder, env=env, capture_output=True,
                               text=True, encoding="utf-8", timeout=20)
 

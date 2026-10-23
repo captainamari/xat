@@ -28,7 +28,7 @@ class CliTests(unittest.TestCase):
     def run_cli(self, path, *args):
         env = dict(os.environ, PYTHONIOENCODING="utf-8")
         env.pop("PYTHONPATH", None)
-        return subprocess.run([sys.executable, "-m", "xat", "run", str(path), *args],
+        return subprocess.run([sys.executable, "-m", "xat", str(path), *args],
                               cwd=self.folder, env=env, capture_output=True,
                               text=True, encoding="utf-8", timeout=20)
 
@@ -140,8 +140,9 @@ class CliTests(unittest.TestCase):
         self.assertIn("Ran 1 test", p.stderr)
 
     def test_demo_passes_detects_a_defect_and_cleans_resources(self):
-        for wrong_total, code in [(False, 0), (True, 1)]:
-            with self.subTest(wrong_total=wrong_total):
+        for wrong_total, code, concurrent in [(False, 0, 1), (True, 1, 1),
+                                               (False, 0, 3), (True, 1, 3)]:
+            with self.subTest(wrong_total=wrong_total, concurrent=concurrent):
                 server = make_server(port=0, wrong_total=wrong_total)
                 thread = threading.Thread(target=server.serve_forever, daemon=True)
                 thread.start()
@@ -149,11 +150,12 @@ class CliTests(unittest.TestCase):
                     env = dict(os.environ, PYTHONIOENCODING="utf-8",
                                XAT_DEMO_URL="http://127.0.0.1:%d" % server.server_address[1])
                     env.pop("PYTHONPATH", None)
-                    p = subprocess.run([sys.executable, "-m", "xat", "run", str(ROOT / "demo"), "-v"],
+                    p = subprocess.run([sys.executable, "-m", "xat", str(ROOT / "demo"), "-v",
+                                        "-c", str(concurrent)],
                                        cwd=self.folder, env=env, capture_output=True,
                                        text=True, encoding="utf-8", timeout=20)
                     self.assertEqual(p.returncode, code, p.stderr)
-                    self.assertIn("Ran 10 tests", p.stderr)
+                    self.assertIn("Ran 10 tests" if concurrent == 1 else "tests=10", p.stderr)
                     self.assertEqual(server.orders, {})
                     if wrong_total:
                         self.assertIn("100 != 200", p.stderr)

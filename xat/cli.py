@@ -1,4 +1,4 @@
-"""xat run <目录或 Python 文件>，发现与执行交给 unittest。"""
+"""xatrun <目录或 Python 文件>，发现与执行交给 unittest。"""
 import argparse
 import fnmatch
 import hashlib
@@ -67,19 +67,38 @@ def load_module(path):
     return module
 
 
+def discover(paths, pattern="test*.py"):
+    """先验证全部入口，再跨入口按实际文件路径去重；不导入测试模块。"""
+    if isinstance(paths, (str, os.PathLike)):
+        paths = [paths]
+    targets = [Path(path).resolve() for path in paths]
+    for target in targets:
+        if not target.exists():
+            raise ValueError("路径不存在：%s" % target)
+        if target.is_file():
+            if target.suffix != ".py" or target.name == "__init__.py":
+                raise ValueError("请指定测试目录或 Python 测试文件：%s" % target)
+        elif not target.is_dir():
+            raise ValueError("请指定普通文件或目录：%s" % target)
+    files, seen = [], set()
+    for target in targets:
+        for file in test_files(target, pattern):
+            file = file.resolve()
+            if file not in seen:
+                seen.add(file)
+                files.append(file)
+    return files
+
+
 def collect(path, pattern="test*.py"):
-    target = Path(path).resolve()
-    if not target.exists():
-        raise ValueError("路径不存在：%s" % path)
-    if target.is_file():
-        if target.suffix != ".py" or target.name == "__init__.py":
-            raise ValueError("请指定测试目录或 Python 测试文件")
-    elif not target.is_dir():
-        raise ValueError("请指定普通文件或目录")
+    return collect_files(discover(path, pattern))
+
+
+def collect_files(files):
     suite = unittest.TestSuite()
     loader = unittest.TestLoader()
     loader.testMethodPrefix = "test_"
-    for file in test_files(target, pattern):
+    for file in files:
         try:
             module = load_module(file)
             seen_classes = set()
@@ -99,32 +118,48 @@ def collect(path, pattern="test*.py"):
     return suite
 
 
+def positive_int(value):
+    number = int(value)
+    if number < 1:
+        raise argparse.ArgumentTypeError("并发数必须是正整数")
+    return number
+
+
 def main(argv=None):
-    parser = argparse.ArgumentParser(prog="xat", description="最小 HTTP 业务测试运行器")
-    commands = parser.add_subparsers(dest="command", required=True)
-    run = commands.add_parser("run", help="运行一个目录或文件中的 BaseCase 用例")
-    run.add_argument("path", help="测试目录或 .py 文件")
-    run.add_argument("-p", "--pattern", default="test*.py", help="目录发现模式，默认 test*.py")
-    run.add_argument("-v", "--verbose", action="store_true", help="逐项显示用例名称")
-    run.add_argument("--log-level", default="INFO",
+    parser = argparse.ArgumentParser(prog="xatrun", description="HTTP 业务测试运行器")
+    parser.add_argument("paths", nargs="+", help="一个或多个测试目录或 .py 文件")
+    parser.add_argument("-c", "--concurrent", type=positive_int, default=1,
+                        help="同时执行的文件数，默认 1；文件内的用例仍串行执行")
+    parser.add_argument("-p", "--pattern", default="test*.py", help="目录发现模式，默认 test*.py")
+    parser.add_argument("-v", "--verbose", action="store_true", help="逐项显示用例名称")
+    parser.add_argument("--log-level", default="INFO",
                      choices=["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"],
                      help="xat 日志级别，默认 INFO；-v 仅控制用例结果详细度")
-    run.add_argument("--log-style", default="standard", choices=["standard", "simple"],
+    parser.add_argument("--log-style", default="standard", choices=["standard", "simple"],
                      help="日志格式，默认 standard")
-    run.add_argument("--color", default="auto", choices=["auto", "always", "never"],
+    parser.add_argument("--color", default="auto", choices=["auto", "always", "never"],
                      help="日志颜色，默认 auto；重定向时自动使用纯文本")
     args = parser.parse_args(argv)
     configure_logging(args.log_level, style=args.log_style, color=args.color)
     try:
-        suite = collect(args.path, args.pattern)
+        files = discover(args.paths, args.pattern)
     except (ValueError, OSError, ImportError) as exc:
         parser.error(str(exc))
-    if suite.countTestCases() == 0:
-        print("未发现测试用例：%s" % args.path, file=sys.stderr)
-        return 3
-    result = unittest.TextTestRunner(verbosity=2 if args.verbose else 1).run(suite)
-    # 直接使用 unittest 结果，包含 fixture、subTest、清理失败和 unexpectedSuccess。
-    return 0 if result.wasSuccessful() else 1
+    try:
+        if args.concurrent > 1 and files:
+            from xat._parallel import run_parallel
+            return run_parallel(files, args.concurrent, args.verbose,
+                                args.log_level, args.log_style, args.color)
+        suite = collect_files(files)
+        if suite.countTestCases() == 0:
+            print("未发现测试用例：%s" % ", ".join(args.paths), file=sys.stderr)
+            return 3
+        result = unittest.TextTestRunner(verbosity=2 if args.verbose else 1).run(suite)
+        # 保留原生 fixture、subTest、清理失败和 unexpectedSuccess 语义。
+        return 0 if result.wasSuccessful() else 1
+    except KeyboardInterrupt:
+        print("运行已中断", file=sys.stderr)
+        return 130
 
 
 if __name__ == "__main__":

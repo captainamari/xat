@@ -93,13 +93,13 @@ class Case(BaseCase):
     def test_log(self): self.log.warning("business warning")
 ''')
             for mode in ("auto", "always", "never"):
-                p = subprocess.run([sys.executable, "-m", "xat", "run", str(file),
+                p = subprocess.run([sys.executable, "-m", "xat", str(file),
                                     "--log-style", "simple", "--color", mode],
                                    capture_output=True, text=True)
                 self.assertEqual(p.returncode, 0, p.stderr)
                 self.assertIn("[import] [INFO] loaded", p.stderr)
                 self.assertEqual("\033[" in p.stderr, mode == "always")
-            p = subprocess.run([sys.executable, "-m", "xat", "run", str(file),
+            p = subprocess.run([sys.executable, "-m", "xat", str(file),
                                 "--color", "invalid"], capture_output=True, text=True)
             self.assertEqual(p.returncode, 2)
 
@@ -178,7 +178,7 @@ class Case(BaseCase):
     def teardown(self, context): self.log.info("TEARDOWN_INFO")
 ''')
             for level in ("INFO", "DEBUG", "ERROR"):
-                p = subprocess.run([sys.executable, "-m", "xat", "run", str(file), "-v",
+                p = subprocess.run([sys.executable, "-m", "xat", str(file), "-v",
                                     "--log-level", level], cwd=tmp,
                                    env=dict(os.environ, PYTHONIOENCODING="utf-8"),
                                    capture_output=True, text=True, encoding="utf-8")
