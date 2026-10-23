@@ -115,9 +115,9 @@ xat run <目录或.py文件> [-v] [-p test*.py]
 | 2 | 命令行参数或输入路径错误 |
 | 3 | 没有收集到用例 |
 
-结果使用标准 unittest 文本输出，不再实现另一套结果状态模型。
+结果使用标准 unittest 文本输出。
 
-## 回归与历史版本
+## 回归验证
 
 ```bash
 python -m unittest discover -s tests -v
@@ -125,10 +125,6 @@ python -m unittest discover -s tests -v
 
 回归使用本地 HTTP 服务，无需访问公司或外部业务环境。执行环境与结果见
 [实现与验证记录](docs/MINIMAL_IMPLEMENTATION.md)；没有声称已通过远端 CI。
-
-`prototype/` 保留上一轮原型，`docs/portability/` 与 `docs/reviews/` 保留历史设计和评审。
-它们不参与根目录新包的构建；本分支的现行用法以上述 README、INTEGRATION、SUPPORT 为准。
-不要同时安装根目录和 `prototype/` 中的同名包。
 
 许可沿用仓库现有的 [专有评估许可](LICENSE)。项目计划通用化后开源，但当前许可尚未切换；
 对外开源发布前需要由维护者选定许可证并更新声明。

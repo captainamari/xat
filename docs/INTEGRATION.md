@@ -1,6 +1,6 @@
 # 接入自己的 HTTP 业务
 
-本页针对根目录 `xat/` 最小实现。旧 `prototype/` 的 Service/Endpoint/钩子 API 不适用于这里。
+本页介绍如何使用 xat 编写、组织和运行自己的业务测试。
 
 ## 1. 请求和响应不规定业务结构
 
@@ -69,17 +69,7 @@ def test_profile(self):
 显式传入文件只运行该文件；同次目录扫描按规范化绝对路径去重，不记录跨运行的“已执行”状态。
 环境地址、账号、token 等用你现有的环境变量或配置文件读取；不要将凭证写入可提交的样例。
 
-附件旧实现的映射：
-
-| 旧概念 | 新实现 |
-| --- | --- |
-| `api_call({config, reqJson})`，经内部执行服务转发 | `api_call(method, url, json=...)`，直接 HTTP |
-| `ApiCallResult.response/success` | 原生 Response，状态与业务成功由用例断言 |
-| `XBaseCase.setup(context)/teardown(context)` | 保留熟悉的接口，转交 unittest 生命周期 |
-| `run(context)`、`as_execute()` | `test_*()`、`self.context`、标准 unittest 运行 |
-| `xautotestrun -f ...` | `xat run <文件或目录>` |
-
-此分支是新实现，不承诺原脚本不经修改即可兼容。新增业务无需修改框架内核。
+新增业务通过普通 Python 函数和业务基类组织，无需修改框架内核。
 
 ## 4. 从业务需求组织回归场景
 

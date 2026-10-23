@@ -25,8 +25,6 @@ expectedFailure 不计入失败，unexpectedSuccess 判为失败。没有用例�
 框架不会自动脱敏你自己的 print、断言消息或异常文本。请不要主动输出凭证。
 网络请求的代理、证书等行为遵循 requests；HTTP 超时可以在每次调用时覆盖。
 
-历史 `prototype/` 的 API、退出码、schema 和评审关闭状态不能直接套用到这个新实现。
-
 普通多层目录无需声明包。使用相对导入的业务代码应采用标准 Python 包结构。
 原生 unittest.TestCase 类不属于 xat CLI 的收集范围，仍可用原生 unittest 命令执行。
 目录扫描支持文件及目录符号链接，按实际路径去重并避免目录循环；去重状态只在本次扫描有效。
