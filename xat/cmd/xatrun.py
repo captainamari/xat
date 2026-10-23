@@ -9,7 +9,8 @@ from pathlib import Path
 import sys
 import unittest
 
-from xat.case import XBaseCase
+from xat.case import check_is_case
+from xat.log import configure_logging
 
 
 def test_files(target, pattern):
@@ -83,8 +84,7 @@ def collect(path, pattern="test*.py"):
             module = load_module(file)
             seen_classes = set()
             for value in vars(module).values():
-                if (isinstance(value, type) and value is not XBaseCase
-                        and issubclass(value, XBaseCase)
+                if (check_is_case(value)
                         and value.__module__ == module.__name__
                         and value not in seen_classes):
                     seen_classes.add(value)
@@ -106,7 +106,11 @@ def main(argv=None):
     run.add_argument("path", help="测试目录或 .py 文件")
     run.add_argument("-p", "--pattern", default="test*.py", help="目录发现模式，默认 test*.py")
     run.add_argument("-v", "--verbose", action="store_true", help="逐项显示用例名称")
+    run.add_argument("--log-level", default="INFO",
+                     choices=["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"],
+                     help="xat 日志级别，默认 INFO；-v 仅控制用例结果详细度")
     args = parser.parse_args(argv)
+    configure_logging(args.log_level)
     try:
         suite = collect(args.path, args.pattern)
     except (ValueError, OSError, ImportError) as exc:
