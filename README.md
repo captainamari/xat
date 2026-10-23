@@ -1,159 +1,130 @@
-# xat
+# xat：最小 HTTP 业务测试骨架
 
-用 Python 写 **HTTP API 业务场景测试**的小型框架：把"鉴权、签名、响应格式"这些公司差异封装在一个业务包里，
-用例只写"准备 → 调用 → 断言 → 清理"。基于标准库 `unittest`，不需要部署任何平台。
+xat 是一个轻量的 Python 接口业务测试框架，提供 HTTP 请求、测试用例生命周期和命令行批量执行能力。
+使用者通过 Python 编写业务场景，按自己的接口规范、认证方式和测试环境进行定制。
 
-> 状态：**原型，可小范围试用**。适用范围与限制见 [docs/SUPPORT.md](docs/SUPPORT.md)。许可见 [LICENSE](LICENSE)（专有，仅限内部评估）。
+当前 initial 版本先做好本地编写与批量回归的最小流程。HTTP/HTTPS 请求由 requests 发送，
+请求体、响应格式和业务成功条件由用例决定；用例基类与运行器本身不绑定通信协议。
 
-## 适合谁
+```text
+xat/
+  apicall.py       api_call：通用 HTTP 请求
+  case.py          XBaseCase：unittest 基类与每用例 context
+  cmd/xatrun.py    xat run：发现并执行测试
+demo/
+  server.py       本地示例订单服务
+  test.py         创建 → 查询 → 断言 → 清理
+  test1.py        业务错误响应断言
+  test_rules.py   必填、类型及单笔限购边界
+  helpers.py      业务项目自己的公共请求函数和基类
+tests/            框架回归测试
+```
 
-- 熟悉 Python、需要给 HTTP 接口写**多步骤业务场景**（创建 → 查询 → 等待 → 清理）的测试人员；
-- 公司接口有自己的登录、签名或统一响应信封，现成工具要大量定制的团队；
-- 想要 CLI + JUnit + JSON 结果直接接进流水线的团队。
+安装及运行从**仓库根目录**开始。需要 Python 3.11+。
 
-不适合：UI 测试、性能压测、需要开箱即用的报告平台或调度平台的场景。
-
-## 你会得到什么
-
-| 能力 | 说明 |
-| --- | --- |
-| 业务包与用例分离 | 接口路径、鉴权、签名、响应解析写在一个文件里，用例里只剩业务断言 |
-| 失败可定位 | 失败时自动打印**请求链**（方法、地址、状态码、耗时、trace_id），请求/响应已脱敏 |
-| 清理有保证 | `self.defer(...)` 登记清理，用例失败也会执行；清理失败与主失败分开记录 |
-| 异步等待 | `wait_until`（条件为真）与 `wait_assert`（断言通过）代替固定 sleep |
-| 流水线友好 | 退出码、`--result-json`、`--junit` 开箱即用 |
-
-## 30 分钟上手
-
-要求：Python 3.11 及以上。以下命令都在仓库的 `prototype/` 目录里执行。
-
-### 1. 安装（1 分钟）
+## 安装
 
 ```bash
-cd prototype
 python -m venv .venv
-# Linux/macOS: source .venv/bin/activate    Windows PowerShell: .venv\Scripts\Activate.ps1
+# Linux/macOS
+source .venv/bin/activate
+# Windows PowerShell 使用：.venv\Scripts\Activate.ps1
 python -m pip install -e .
 ```
 
-### 2. 一条命令看完整演示（2 分钟）
+## 跑通最小流程
+
+终端 A，在仓库根目录、激活虚拟环境后启动本地服务：
 
 ```bash
-python examples/demo.py
+python -m demo.server
 ```
 
-它会自动启动一个虚构的订单服务，先跑一遍全绿，再让服务端"把总价算错"，演示 xat 如何检出并给出诊断，
-同时确认两种情况下测试数据都被清理了。输出末尾会列出生成的 JSON 与 JUnit 文件位置。
-
-### 3. 手动跑一遍（5 分钟）
-
-终端 A：启动示例服务（`--defect` 可选，用来制造失败：`wrong_total`、`drop_field`、`no_auth_check`）
+终端 B，同样激活虚拟环境并在根目录运行：
 
 ```bash
-python examples/order_service.py --port 8080 --token demo-token
+xat run demo -v
+# 或者仅运行一个文件
+xat run demo/test.py -v
+# 等价入口
+python -m xat run demo -v
 ```
 
-终端 B：设置服务地址和 token，运行用例
+默认服务地址为 `http://127.0.0.1:8080`。换端口时，终端 A 使用 `--port 8090`，终端 B 设置
+`XAT_DEMO_URL=http://127.0.0.1:8090`（PowerShell：`$env:XAT_DEMO_URL="http://127.0.0.1:8090"`）。
+这是示例使用的环境变量，框架不规定业务配置系统。
 
-```bash
-# Linux/macOS
-export XAT_ORDERS_BASE_URL=http://127.0.0.1:8080
-export ORDER_TOKEN=demo-token
-# Windows PowerShell
-#   $env:XAT_ORDERS_BASE_URL="http://127.0.0.1:8080"; $env:ORDER_TOKEN="demo-token"
+预期：9 个测试通过。访问 `http://127.0.0.1:8080/orders` 得到 `[]`，说明资源已删除。
+也可执行 `python demo/test.py` 或 `python -m unittest discover -s demo -t . -v`。
 
-xat run examples/biz_orders --result-json result.json --junit junit.xml
-```
+验证失败路径：停止终端 A 的服务，用 `python -m demo.server --wrong-total` 重启，
+在终端 B 再运行 `xat run demo -v`。预期总价断言失败、进程退出 1，订单仍被 teardown 删除。
+终端显示 unittest 的用例名称、具体断言和 traceback。
 
-也可以用配置文件代替服务地址的环境变量（token 仍然只走环境变量）：
+## 编写自己的测试
 
-```bash
-xat run examples/biz_orders --config examples/xat.example.toml --env local
-```
-
-### 4. 故意制造失败，看诊断（3 分钟）
-
-停掉终端 A 的服务，用缺陷模式重启：
-
-```bash
-python examples/order_service.py --port 8080 --token demo-token --defect wrong_total
-```
-
-再跑一次 `xat run examples/biz_orders`。你会看到类似：
-
-```text
-[FAILED/assertion] biz_orders.test_orders.OrderTests.test_create_then_query
-  - assertion AssertionError: 100 != 200 : 2 件 A-1 的订单总价
-  请求链（trace_id=...）：
-    #1 POST http://127.0.0.1:8080/orders -> 200 (5ms)
-    #2 DELETE http://127.0.0.1:8080/orders/xxxx -> 200 (2ms)
-```
-
-退出码为 1；完整的请求/响应摘要在 `result.json` 的 `cases[].requests` 里。
-再试 `--defect drop_field`（响应缺字段）和 `--defect no_auth_check`（鉴权失效）。
-
-### 5. 换成你自己的接口（约 20 分钟）
-
-复制 `examples/biz_orders`，按 [docs/INTEGRATION.md](docs/INTEGRATION.md) 里的"接入表"改几个地方即可。不需要改 `xat/` 内核。
-
-## 最小用例长什么样
+从 `demo/test.py` 复制开始。核心 API 只有：
 
 ```python
-import xat
-from .api import orders            # 业务包：见 examples/biz_orders/api.py
+from xat import XBaseCase, api_call
 
-class OrderTests(xat.TestCase):
-    def test_create_then_query(self):
-        order = orders.create(sku="A-1", qty=2).data          # 调用；业务失败会直接报错并带请求链
-        self.defer(orders.cancel, id=order.id)                 # 创建成功后立刻登记清理
-        self.assertEqual(order.total, 200, "2 件 A-1 的订单总价")   # 业务预期写在断言里
-        self.wait_until(lambda: orders.get(id=order.id).data.status == "PAID", timeout=5)
+class UserTests(XBaseCase):
+    def setup(self, context):
+        context["base_url"] = "http://你的测试服务"
+        context["user_id"] = None
+
+    def test_create_user(self):
+        ctx = self.context
+        response = api_call("POST", ctx["base_url"] + "/users", json={"name": "test-user"})
+        self.assertEqual(response.status_code, 201, response.text)
+        ctx["user_id"] = response.json()["id"]
+        self.assertEqual(response.json()["name"], "test-user")
+
+    def teardown(self, context):
+        if context["user_id"] is not None:
+            response = api_call("DELETE", context["base_url"] + "/users/" + str(context["user_id"]))
+            self.assertEqual(response.status_code, 204, response.text)
 ```
 
-## 运行与结果
+上面是业务接入模板，路径、状态码、字段由你自己的接口决定。可运行样例在 `demo/`。
+更多写法见 [接入说明](docs/INTEGRATION.md)，边界见 [支持范围](docs/SUPPORT.md)。
+
+## 命令行与结果
 
 ```text
-xat run <路径...> [-k 正则] [--case 用例ID] [--config 文件] [--env 名]
-                  [--result-json 文件] [--junit 文件] [--events 文件]
-                  [--run-id ID] [--attempt N] [--pattern test*.py]
+xat run <目录或.py文件> [-v] [-p test*.py]
 ```
+
+- 目录入口递归查找 `test*.py`，普通嵌套目录不要求 `__init__.py`；`-p` 可更改文件名模式。
+- 文件入口只加载指定 `.py` 文件，不递归；明确指定的文件不受名称模式限制。
+- 只收集当前模块定义的 `XBaseCase` 子类，支持间接继承；只执行 `test_*` 方法。
+- 导入的测试类、同一类的重复别名不重复收集；原生 `unittest.TestCase` 请用 unittest 命令运行。
+- 同一次命令按 `Path.resolve()` 后的绝对路径去重，符号链接指向同一文件时只收集一次；再次运行命令会重新执行。
+- 一个文件内的多个测试类、多个方法都执行。不同目录的同名脚本各自执行。
+- 包内相对导入使用标准 `__init__.py` 包结构；公共业务工具建议放在业务包中。
+- 导入失败显示文件路径和异常、返回非零退出码，同时继续收集和执行其他正常用例。
+
+一个文件组织一组相关场景，一个 `test_*` 方法表达一个可独立运行的场景。
+同一场景的多个请求按顺序写在该方法中，不让不同测试方法依赖执行顺序或共享 context。
+当前仍使用 `XBaseCase` 名称；命令是 `xat run`，实现位于 `xatrun.py`。
 
 | 退出码 | 含义 |
 | --- | --- |
-| 0 | 全部通过（预期失败不影响） |
-| 1 | 存在断言失败或"意外成功" |
-| 2 | 存在错误（脚本异常、网络错误、清理失败、用例未能执行） |
+| 0 | unittest 判定成功，允许跳过及 expectedFailure；实际数量看终端输出 |
+| 1 | 断言失败、脚本/网络异常、导入错误、fixture/清理失败或 unexpectedSuccess |
+| 2 | 命令行参数或输入路径错误 |
 | 3 | 没有收集到用例 |
-| 4 | 配置或命令行输入错误（配置文件、`-k` 正则、路径、`--case`） |
-| 5 | 全部被跳过 |
-| 6 | 框架内部错误（发现/运行阶段） |
-| 7 | 结果文件写入失败（本次结果不可信） |
 
-接进 CI 时，**只把 0 当作通过**。
+结果使用标准 unittest 文本输出。
 
-## 回归检查（改动 xat 或业务包之后）
+## 回归验证
 
 ```bash
 python -m unittest discover -s tests -v
 ```
 
-约 1 分钟，全部测试在本机完成，不依赖外部服务。仓库的 CI（`.github/workflows/ci.yml`）在 Linux 与 Windows、Python 3.11 到 3.13 上运行同一条命令。
+回归使用本地 HTTP 服务，无需访问公司或外部业务环境。执行环境与结果见
+[实现与验证记录](docs/MINIMAL_IMPLEMENTATION.md)；没有声称已通过远端 CI。
 
-## 目录
-
-```text
-prototype/
-  xat/                 框架内核（改动需要跑回归）
-  examples/
-    demo.py            一键演示
-    order_service.py   示例被测服务 1（信封响应、Bearer token）
-    users_service.py   示例被测服务 2（先登录、HMAC 签名、无信封）
-    biz_orders/        示例业务包 1 + 用例
-    biz_users/         示例业务包 2 + 用例
-  tests/               框架自身的测试
-docs/
-  INTEGRATION.md       接入自己的业务：改哪几处
-  SUPPORT.md           支持范围与已知限制
-  portability/         设计文档与决策记录（历史材料，选型试用无需阅读）
-  reviews/             评审与风险分析
-```
+许可沿用仓库现有的 [专有评估许可](LICENSE)。项目计划通用化后开源，但当前许可尚未切换；
+对外开源发布前需要由维护者选定许可证并更新声明。
