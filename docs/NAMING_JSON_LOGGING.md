@@ -107,7 +107,7 @@ log.debug(JsonView({"order": {"amount": 100}}))
 继续保留真实调用位置、extra、异常堆栈和日志级别过滤。
 
 导入 xat 不配置控制台。CLI 显式配置日志并在导入测试前生效；重复配置只替换自己的 handler。
-默认输出到 stderr，也可通过 stream 指定输出流；不禁用其他 logger、不修改 root、不自动记录 HTTP 报文。
+默认输出到 stderr，也可通过 stream 指定输出流；不禁用其他 logger、不修改 root。0.5.0 增加默认 HTTP 请求/响应日志，详见 [执行日志](EXECUTION_LOGGING.md)。
 所有业务前缀共用项目 logger，日志级别仍统一控制，本轮不增加独立的框架/业务级别配置。
 
 ## 参考实现取舍

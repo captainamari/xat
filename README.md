@@ -152,7 +152,7 @@ xatrun <目录或.py文件> [更多路径 ...] [-v] [-c N] [-p test*.py]
 | 3 | 没有收集到用例 |
 | 130 | 用户中断执行 |
 
-串行使用标准 unittest 文本输出；并发按完成顺序输出每个文件的日志/结果，最后统一汇总计数和退出码。
+串行逐例输出开始/结束、状态和耗时；并发按完成顺序输出每个文件的日志/结果。最后分别列出成功、失败、跳过、预期失败和中断用例，以及计数和退出码。
 运行中的文件日志会在该文件完成后显示。子进程异常退出也会判为失败，不会丢失失败后返回成功。
 详细并发边界和计数说明见 [xatrun 使用说明](docs/RUNNER.md)。
 
@@ -199,6 +199,8 @@ request_template.cache_clear()
 ```
 
 完整用法见 [用例、日志与缓存](docs/CASE_LOG_CACHE.md)，可执行场景见 `demo/test_support.py`。
+默认记录每次 xat HTTP 请求与响应（可读 JSON、http_id、case run_id）；`--http-log summary` 只保留摘要，`--http-log off` 关闭 HTTP 日志。完整真实执行日志与边界见 [执行日志](docs/EXECUTION_LOGGING.md)。
+
 查看业务 DEBUG 日志：`xatrun demo/test_support.py -v --log-level DEBUG`。
 
 简洁彩色日志：`xatrun demo/test_support.py --log-style simple --color always`。

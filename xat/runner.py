@@ -9,6 +9,8 @@ import unittest
 from xat._discovery import collect_files, discover
 from xat._result import StructuredResult
 from xat.log import configure_logging
+from xat._console import print_summary
+from xat._http_log import configure_http_logging
 from xat.result import CaseStatus, ErrorInfo, RunResult, RunStatus
 
 
@@ -22,6 +24,7 @@ class RunRequest:
     log_style: str = "standard"
     color: str = "auto"
     json_report: str | os.PathLike | None = None
+    http_log: str = "full"
 
 
 def _execute_files(files, options, report=None, stream=None):
@@ -79,6 +82,8 @@ def run(options, *, stream=None):
                 raise ValueError("并发数必须是正整数")
             if not isinstance(options.pattern, str) or not options.paths:
                 raise ValueError("需要非空输入路径和字符串发现模式")
+            if options.http_log not in ("full", "summary", "off"):
+                raise ValueError("http_log 必须是 full、summary 或 off")
             if options.log_level not in ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"):
                 raise ValueError("无效的日志级别")
             if options.log_style not in ("standard", "simple") or options.color not in ("auto", "always", "never"):
@@ -94,6 +99,7 @@ def run(options, *, stream=None):
             report.issues.append(ErrorInfo("invalid_input", str(exc), scope="run"))
             print(str(exc), file=stream)
         else:
+            configure_http_logging(options.http_log)
             configure_logging(options.log_level, style=options.log_style, color=options.color)
             if options.concurrent > 1 and files:
                 from xat._parallel import run_parallel
@@ -120,4 +126,5 @@ def run(options, *, stream=None):
             report.issues.append(ErrorInfo("report_write_error", str(exc), scope="run"))
             report.refresh_status()
             print(f"无法写入 JSON 报告：{exc}", file=stream)
+    print_summary(report, stream)
     return report

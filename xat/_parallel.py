@@ -32,7 +32,7 @@ def run_parallel(files, options, *, report, stream):
                     return None
                 process = subprocess.Popen(
                     [sys.executable, "-m", "xat._worker", str(path), str(report_path),
-                     "1" if verbose else "0", level, style, color],
+                     "1" if verbose else "0", level, style, color, options.http_log],
                     stdout=stream, stderr=subprocess.STDOUT, env=env)
                 active.add(process)
             try:

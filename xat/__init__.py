@@ -13,3 +13,6 @@ from xat.runner import RunRequest, run
 
 __all__ += ["HttpRequest", "HttpResponse", "HttpClient", "HttpTransport", "RequestsTransport",
             "CaseStatus", "RunStatus", "ErrorInfo", "CaseResult", "RunResult", "RunRequest", "run"]
+
+from xat._http_log import configure_http_logging
+__all__ += ["configure_http_logging"]

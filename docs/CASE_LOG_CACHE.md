@@ -88,7 +88,7 @@ xatrun demo -v --log-level DEBUG
 导入 xat 只注册 NullHandler，不设置 root logger、不禁用已有 logger。
 configure_logging 只设置 xat 的级别、自己的控制台 handler 和传播行为（propagate=False）；第三方日志保持原有配置。
 所有 get_logger 前缀共用项目级 logger，setLevel 调整的是项目日志级别。
-请求体、响应体及认证信息不会被自动收集；需要哪些诊断信息由业务显式记录。
+0.5.0 中，xat HTTP 请求默认记录显式请求参数和已缓存响应体，支持 full/summary/off。日志不包含文件/流内容，不会提前消费流；业务补充信息仍可显式记录。详见 [执行日志](EXECUTION_LOGGING.md)。
 
 ## 3. memoize
 

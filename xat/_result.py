@@ -5,11 +5,15 @@ import unittest
 import requests
 
 from xat.result import CaseResult, CaseStatus, ErrorInfo
+from xat._console import case_context, case_start, case_end
 
 
 class StructuredResult(unittest.TextTestResult):
     def __init__(self, *args, report, **kwargs):
         super().__init__(*args, **kwargs)
+        self._verbose = self.showAll
+        self.showAll = self.dots = False
+        self._context_token = None
         self.report = report
         self._active = None
         self._case = None
@@ -23,12 +27,20 @@ class StructuredResult(unittest.TextTestResult):
             self._case = CaseResult(test.id(), CaseStatus.INTERRUPTED,
                                     getattr(test, "_xat_source_file", ""))
             self.report.cases.append(self._case)
+            self._context_token = case_context.set((self._case.case_id, self._case.case_run_id))
+            case_start(self.stream, self._case, test.shortDescription() if self._verbose else None)
 
     def stopTest(self, test):
-        if self._case is not None:
-            self._case.duration = time.perf_counter() - self._started
-        self._active = self._case = None
-        super().stopTest(test)
+        try:
+            if self._case is not None:
+                self._case.duration = time.perf_counter() - self._started
+                case_end(self.stream, self._case)
+        finally:
+            if self._context_token is not None:
+                case_context.reset(self._context_token)
+                self._context_token = None
+            self._active = self._case = None
+            super().stopTest(test)
 
     def _event(self, test, status, code, message="", err=None):
         is_case = self._case is not None and (test is self._active or

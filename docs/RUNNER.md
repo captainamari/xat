@@ -20,11 +20,12 @@ python -m xat demo -c 4 -v
 | --- | --- |
 | 一个或多个路径 | 文件或目录均可，所有路径先验证，再收集执行 |
 | `-c N` / `--concurrent N` | 正整数，默认 1；最大同时执行文件数 |
-| `-v` / `--verbose` | unittest 逐项结果，保持原有含义 |
+| `-v` / `--verbose` | 在逐例边界中增加 shortDescription 场景说明 |
 | `-p PATTERN` / `--pattern PATTERN` | 目录扫描模式，默认 test*.py；显式文件不受模式限制 |
 | `--log-level` | DEBUG/INFO/WARNING/ERROR/CRITICAL，默认 INFO |
 | `--log-style` | standard/simple，默认 standard |
 | `--color` | auto/always/never，默认 auto |
+| `--http-log` | full/summary/off，默认 full（0.5.0） |
 
 ## 发现与执行粒度
 
@@ -124,5 +125,5 @@ Python 3.11 语法解析不等于该版本的运行时验收。许可证保持�
 
 ## 0.5.0 增量
 
-`--json-report result.json` 可保存统一的串行/并发结果。原退出码和默认文本输出保持不变。
+`--json-report result.json` 可保存统一的串行/并发结果。退出码保持不变；默认文本增加 case 边界、请求/响应与分类用例清单，详见 [执行日志](EXECUTION_LOGGING.md)。
 Python API、模型、计数、worker 校验与中断报告见 [结果与 HTTP 客户端](RESULTS_HTTP_CLIENT.md)。

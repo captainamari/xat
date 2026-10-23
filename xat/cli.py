@@ -18,7 +18,7 @@ def main(argv=None):
     parser.add_argument("-c", "--concurrent", type=positive_int, default=1,
                         help="同时执行的文件数，默认 1；文件内的用例仍串行执行")
     parser.add_argument("-p", "--pattern", default="test*.py", help="目录发现模式，默认 test*.py")
-    parser.add_argument("-v", "--verbose", action="store_true", help="逐项显示用例名称")
+    parser.add_argument("-v", "--verbose", action="store_true", help="在用例边界中显示场景说明")
     parser.add_argument("--log-level", default="INFO",
                      choices=["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"],
                      help="xat 日志级别，默认 INFO；-v 仅控制用例结果详细度")
@@ -26,12 +26,14 @@ def main(argv=None):
                      help="日志格式，默认 standard")
     parser.add_argument("--color", default="auto", choices=["auto", "always", "never"],
                      help="日志颜色，默认 auto；重定向时自动使用纯文本")
+    parser.add_argument("--http-log", choices=["full", "summary", "off"], default="full",
+                        help="HTTP 日志：默认 full，summary 仅摘要，off 关闭")
     parser.add_argument("--json-report", help="将结构化运行结果写入 JSON 文件")
     args = parser.parse_args(argv)
     from xat.runner import RunRequest, run
     return run(RunRequest(paths=args.paths, concurrent=args.concurrent, pattern=args.pattern,
                           verbose=args.verbose, log_level=args.log_level, log_style=args.log_style,
-                          color=args.color, json_report=args.json_report)).exit_code
+                          color=args.color, json_report=args.json_report, http_log=args.http_log)).exit_code
 
 
 if __name__ == "__main__":

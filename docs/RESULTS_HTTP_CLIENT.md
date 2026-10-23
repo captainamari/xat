@@ -21,7 +21,7 @@ for case in result.cases:
 先启动示例服务 `python -m demo.server`。普通业务用例仍使用 `BaseCase`、`test_*`、
 `setup/teardown/addCleanup`；不需要自行构造 RunRequest。
 
-`RunRequest` 接收单个路径或路径列表，支持 `concurrent/pattern/verbose/log_level/log_style/color/json_report`。
+`RunRequest` 接收单个路径或路径列表，支持 `concurrent/pattern/verbose/log_level/log_style/color/json_report/http_log`。
 `run()` 返回 RunResult，不调用 sys.exit；CLI 最后才返回 `result.exit_code`。
 无效路径或并发数会返回 `invalid_input`；错误的 API 对象类型会抛 TypeError。
 运行期间显式配置 xat 日志，与 CLI 一致；`stream=` 可指定 unittest 和运行汇总的输出流，
@@ -137,7 +137,7 @@ raise_for_status()、iter_content()、iter_lines()、close() 和上下文管理�
 `native_response.request` 访问，其他 requests 特有能力使用 native_response。
 它不承诺是 requests.Response 的子类；只有使用新接口的调用者会得到包装对象。
 
-不自动解析 JSON，不自动转换 JsonView，不剥离业务 code/data；非 JSON 或空响应可读取 content/text，
+响应视图不自动解析 JSON，不自动转换 JsonView，不剥离业务 code/data；非 JSON 或空响应可读取 content/text，
 主动调用 json() 时保留 requests 的解析异常。encoding 可按需显式设置。
 bool(response) 保留 requests 的 HTTP 状态判断，不代表业务成功。
 elapsed 保留 requests 的响应头计时语义，不代表完整流下载时间。
@@ -145,6 +145,7 @@ elapsed 保留 requests 的响应头计时语义，不代表完整流下载时�
 默认 timeout=10、不跟随重定向、不增加自动重试；可显式覆盖。
 timeout 沿用 requests 连接/读取超时语义，不是整个请求的绝对截止时间。
 网络异常原样抛出，HTTP 4xx/5xx 原样返回；raise_for_status 仍需显式调用。
+默认 HTTP 日志会为展示尝试解析已缓存响应体，但不改变响应对象和 json() 行为，也不消费流。详见 [执行日志](EXECUTION_LOGGING.md)。
 
 ## 5. 业务扩展与资源所有权
 

@@ -1,5 +1,8 @@
 """通用 HTTP 请求；业务协议由调用方构造和断言。"""
 import requests
+import time
+
+from xat._http_log import HttpExchange
 
 
 def request(method, url, *, params=None, json=None, data=None, headers=None,
@@ -14,9 +17,30 @@ def request(method, url, *, params=None, json=None, data=None, headers=None,
     if json is not None and data is not None:
         raise ValueError("json 与 data 只能二选一")
     send = requests.request if session is None else session.request
-    return send(method, url, params=params, json=json, data=data,
-                   headers=headers, timeout=timeout,
-                   allow_redirects=allow_redirects, **kwargs)
+    exchange = None
+    try:
+        exchange = HttpExchange(method, url, params=params, headers=headers, json_body=json,
+                                data=data, files=kwargs.get("files"))
+    except Exception:
+        pass  # 日志准备不能改变请求参数校验或请求结果。
+    started = time.perf_counter()
+    try:
+        response = send(method, url, params=params, json=json, data=data,
+                        headers=headers, timeout=timeout,
+                        allow_redirects=allow_redirects, **kwargs)
+    except Exception as exc:
+        if exchange is not None:
+            try:
+                exchange.error(exc, time.perf_counter() - started)
+            except Exception:
+                pass
+        raise
+    if exchange is not None:
+        try:
+            exchange.response(response, time.perf_counter() - started, stream=kwargs.get("stream", False))
+        except Exception:
+            pass
+    return response
 
 
 # 下面是可选的对象接口；上面的 request 保持 0.4.0 的参数、响应及异常语义。
