@@ -1,7 +1,7 @@
 # 0.3.0：统一命名、JSON 访问与日志样式
 
 本轮目标是让业务脚本的调用方式一致、嵌套 JSON 更易操作、终端日志更易阅读。
-保留 xat 项目/包名、`xat run` 命令，以及 unittest 执行和直接 HTTP 请求方式。
+0.3.0 保留 xat 项目/包名和 unittest 执行方式；本页使用示例已更新为 0.4.0 的 xatrun 命令。
 Python 最低版本保持 3.11，没有新增运行时依赖。
 
 ## 命名与迁移
@@ -69,8 +69,8 @@ HTTP 接口保持原生语义：`response = request(...)`，按需调用 `JsonVi
 ## 日志颜色和样式
 
 ```bash
-xat run demo/test_support.py -v --log-level DEBUG --log-style simple --color always
-xat run demo -v --color never
+xatrun demo/test_support.py -v --log-level DEBUG --log-style simple --color always
+xatrun demo -v --color never
 ```
 
 `--log-style` 支持 standard（默认）和 simple；`--color` 支持 auto（默认）、always、never。
@@ -148,3 +148,5 @@ log.debug(JsonView({"order": {"amount": 100}}))
 文档相对链接、Python 3.11 语法解析和 diff 空白检查通过。
 未运行远端 CI；Python 3.11 的语法检查不等于运行时验证，Windows/macOS 和其他 Python 版本尚未实测。
 现有许可证保持不变，本轮未接入真实公司服务。
+
+当前命令与并发行为见 [0.4.0 运行器说明](RUNNER.md)。上面的历史验证记录保留原版本结果。

@@ -66,7 +66,7 @@ CLI 没有新增配置文件格式或 context 注入参数，仍可直接从环�
 ```python
 from xat import configure_logging, get_logger, logger
 
-configure_logging("INFO")  # 普通 Python 程序显式配置；xat run 已自动调用
+configure_logging("INFO")  # 普通 Python 程序显式配置；xatrun 已自动调用
 log = get_logger("orders")
 log.info("订单 %s 创建成功", "A-1")
 log.debug({"request": {"qty": 2}, "response": {"status": "created"}})
@@ -78,7 +78,7 @@ logger.warning("业务测试环境尚未准备完成")
 输出包含业务前缀、时间、实际调用文件和行号、级别。exception 保留 traceback。
 
 ```bash
-xat run demo -v --log-level DEBUG
+xatrun demo -v --log-level DEBUG
 ```
 
 `--log-level` 控制业务日志；`-v` 控制 unittest 结果详细度，两者独立。默认 INFO。
@@ -158,3 +158,5 @@ Python 的 unittest.mock 只能替换本地进程对象，不能等价替代这�
 
 文档相对链接及 git diff 空白检查通过；包内没有公司内部服务地址或 xautotestcli 依赖。
 未运行远端 CI，未验证 Windows/macOS 或其他 Python/依赖版本。本轮未接入真实公司服务。
+
+当前命令与并发行为见 [0.4.0 运行器说明](RUNNER.md)。上面的历史验证记录保留原版本结果。

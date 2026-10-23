@@ -3,10 +3,11 @@
 xat 是一个轻量的 Python 接口业务测试框架，提供 HTTP 请求、测试用例生命周期和命令行批量执行能力。
 使用者通过 Python 编写业务场景，按自己的接口规范、认证方式和测试环境进行定制。
 
-当前版本 0.3.0 提供用例上下文、彩色日志、可选的方法缓存和 JSON 访问视图，保持本地编写与批量回归的最小流程。HTTP/HTTPS 请求由 requests 发送，
+当前版本 0.4.0 提供文件级并发执行、用例上下文、彩色日志、可选的方法缓存和 JSON 访问视图。HTTP/HTTPS 请求由 requests 发送，
 请求体、响应格式和业务成功条件由用例决定；用例基类与运行器本身不绑定通信协议。
 
 0.3.0 统一了公开 API 命名，旧脚本需按 [命名迁移表](docs/NAMING_JSON_LOGGING.md#命名与迁移) 更新导入和调用。
+0.4.0 将命令从 `xat run` 改为 `xatrun`，升级后重新安装包即可使用；旧命令不再提供。
 
 适合这样的工作方式：为接口的正常流程、入参必填/类型/边界和业务规则分别编写测试，
 批量执行后查看每个场景的结果，用于开发自测和后续回归。
@@ -16,7 +17,7 @@ xat 是一个轻量的 Python 接口业务测试框架，提供 HTTP 请求、�
 | 能力 | 当前提供的功能 |
 | --- | --- |
 | HTTP 请求 | `request` 支持 HTTP/HTTPS、查询参数、JSON、表单、请求头和显式 Session；返回原生响应，业务结构由使用者定义 |
-| 批量执行 | `xat run` 递归发现 `test*.py` 中的 `BaseCase` 子类，执行 `test_*` 方法；按解析后的绝对路径去重，也可只运行一个文件 |
+| 批量执行 | `xatrun` 接收多个文件/目录，递归发现 `test*.py` 中的 `BaseCase` 子类；跨入口按绝对路径去重，`-c N` 启用文件级进程并发 |
 | 断言 | 继承 unittest 的 `assertEqual`、`assertIn`、`assertRaises` 等断言，可验证状态码、响应字段及业务规则 |
 | 用例骨架与清理 | `setup`、测试方法、`teardown` 组织单个场景；`addCleanup` 登记资源回收；每个方法有独立上下文 |
 | 日志 | 等级过滤、用例/业务标识、调用位置、异常堆栈；标准/简洁格式、自定义格式和可控颜色 |
@@ -56,11 +57,13 @@ python -m demo.server
 终端 B，同样激活虚拟环境并在根目录运行：
 
 ```bash
-xat run demo -v
+xatrun demo -v
 # 或者仅运行一个文件
-xat run demo/test.py -v
+xatrun demo/test.py -v
+# 最多同时执行 4 个文件
+xatrun demo -c 4 -v
 # 等价入口
-python -m xat run demo -v
+python -m xat demo -v
 ```
 
 默认服务地址为 `http://127.0.0.1:8080`。换端口时，终端 A 使用 `--port 8090`，终端 B 设置
@@ -81,7 +84,7 @@ OK
 ### 3. 确认能检出业务错误
 
 验证失败路径：停止终端 A 的服务，用 `python -m demo.server --wrong-total` 重启，
-在终端 B 再运行 `xat run demo -v`。预期总价断言失败、进程退出 1，订单仍通过 teardown 或已登记的 cleanup 删除。
+在终端 B 再运行 `xatrun demo -v`。预期总价断言失败、进程退出 1，订单仍通过 teardown 或已登记的 cleanup 删除。
 终端显示 unittest 的用例名称、具体断言和 traceback。
 验证后停止错误服务，再用 `python -m demo.server` 恢复正常服务。
 
@@ -110,18 +113,20 @@ class UserTests(BaseCase):
             self.assertEqual(response.status_code, 204, response.text)
 ```
 
-完成替换并准备好业务测试服务后，执行 `xat run test_users.py -v`；把多个测试文件放入目录后，执行 `xat run <目录> -v`。
+完成替换并准备好业务测试服务后，执行 `xatrun test_users.py -v`；把多个测试文件放入目录后，执行 `xatrun <目录> -v`。
 无需修改即可运行的样例在 `demo/`。若前置条件会创建资源，可在创建后立即用 `self.addCleanup(...)` 登记清理，后续 setup 失败时仍会执行。
 更多写法见 [接入说明](docs/INTEGRATION.md)，边界见 [支持范围](docs/SUPPORT.md)。
 
 ## 命令行与结果
 
 ```text
-xat run <目录或.py文件> [-v] [-p test*.py] [--log-level INFO] [--log-style standard|simple] [--color auto|always|never]
+xatrun <目录或.py文件> [更多路径 ...] [-v] [-c N] [-p test*.py]
+       [--log-level INFO] [--log-style standard|simple] [--color auto|always|never]
 ```
 
 - 目录入口递归查找 `test*.py`，普通嵌套目录不要求 `__init__.py`；`-p` 可更改文件名模式。
 - 文件入口只加载指定 `.py` 文件，不递归；明确指定的文件不受名称模式限制。
+- 支持多个文件/目录：`xatrun tests/orders tests/users/test_login.py -c 4 -v`；重叠路径只收集一次，所有入口验证通过后才执行。
 - 只收集当前模块定义的 `BaseCase` 子类，支持间接继承；只执行 `test_*` 方法。
 - 导入的测试类、同一类的重复别名不重复收集；原生 `unittest.TestCase` 请用 unittest 命令运行。
 - 同一次命令按 `Path.resolve()` 后的绝对路径去重，符号链接指向同一文件时只收集一次；再次运行命令会重新执行。
@@ -131,7 +136,11 @@ xat run <目录或.py文件> [-v] [-p test*.py] [--log-level INFO] [--log-style 
 
 一个文件组织一组相关场景，一个 `test_*` 方法表达一个可独立运行的场景。
 同一场景的多个请求按顺序写在该方法中，不让不同测试方法依赖执行顺序或共享 context。
-用例基类为 `BaseCase`；命令是 `xat run`，实现位于 `xat/cli.py`。
+用例基类为 `BaseCase`；命令是 `xatrun`，实现位于 `xat/cli.py`。
+
+默认 `-c 1` 在当前进程串行执行。`-c N`（N > 1）最多同时运行 N 个文件，每个文件使用新的 Python 子进程，
+文件内的类和测试方法仍由 unittest 串行执行。因此，单个文件有很多方法时，不会被拆分到多个进程。
+并发文件应使用独立的业务资源；Python 进程隔离不会隔离共同操作的数据库记录或账号。
 
 | 退出码 | 含义 |
 | --- | --- |
@@ -139,8 +148,11 @@ xat run <目录或.py文件> [-v] [-p test*.py] [--log-level INFO] [--log-style 
 | 1 | 断言失败、脚本/网络异常、导入错误、fixture/清理失败或 unexpectedSuccess |
 | 2 | 命令行参数或输入路径错误 |
 | 3 | 没有收集到用例 |
+| 130 | 用户中断执行 |
 
-结果使用标准 unittest 文本输出。
+串行使用标准 unittest 文本输出；并发按完成顺序输出每个文件的日志/结果，最后统一汇总计数和退出码。
+运行中的文件日志会在该文件完成后显示。子进程异常退出也会判为失败，不会丢失失败后返回成功。
+详细并发边界和计数说明见 [xatrun 使用说明](docs/RUNNER.md)。
 
 ## 上下文、日志与缓存
 
@@ -150,7 +162,7 @@ xat run <目录或.py文件> [-v] [-p test*.py] [--log-level INFO] [--log-style 
 ```python
 from xat import configure_logging, get_logger, memoize
 
-# xat run 自动配置 INFO 日志；普通 Python 程序按需显式配置。
+# xatrun 自动配置 INFO 日志；普通 Python 程序按需显式配置。
 configure_logging("INFO")
 log = get_logger("orders")
 log.info("开始处理订单 %s", "A-1")
@@ -165,9 +177,9 @@ request_template.cache_clear()
 ```
 
 完整用法见 [用例、日志与缓存](docs/CASE_LOG_CACHE.md)，可执行场景见 `demo/test_support.py`。
-查看业务 DEBUG 日志：`xat run demo/test_support.py -v --log-level DEBUG`。
+查看业务 DEBUG 日志：`xatrun demo/test_support.py -v --log-level DEBUG`。
 
-简洁彩色日志：`xat run demo/test_support.py --log-style simple --color always`。
+简洁彩色日志：`xatrun demo/test_support.py --log-style simple --color always`。
 默认颜色为 `auto`，重定向输出时使用纯文本；`--color never` 可显式关闭。
 Python 程序可用 `configure_logging(style="simple", color="auto")`，也可传 `fmt` 和 `datefmt` 自定义格式。
 
@@ -199,6 +211,8 @@ xat/
   cache.py          memoize 方法缓存
   json_view.py      JSON 访问视图
   cli.py            命令行发现与执行
+  _parallel.py      并发文件调度与结果汇总（内部）
+  _worker.py        独立文件执行入口（内部）
 demo/
   server.py         本地示例订单服务
   test.py           创建、查询、断言与清理
@@ -213,6 +227,7 @@ docs/               接入说明与能力边界
 - [接入自己的 HTTP 业务](docs/INTEGRATION.md)：认证、Session、资源清理和业务目录组织。
 - [用例、日志与缓存](docs/CASE_LOG_CACHE.md)：详细 API、使用约束和实现取舍。
 - [支持范围](docs/SUPPORT.md)：当前能力及尚未提供的功能。
+- [xatrun 使用说明](docs/RUNNER.md)：多入口、文件级并发、日志和退出码。
 
 ## 回归验证
 
@@ -221,7 +236,7 @@ python -m unittest discover -s tests -v
 ```
 
 回归使用本地 HTTP 服务，无需访问公司或外部业务环境。执行环境与结果见
-[当前实现与验证记录](docs/NAMING_JSON_LOGGING.md#验证记录)；没有声称已通过远端 CI。
+[当前实现与验证记录](docs/RUNNER.md#验证记录)；没有声称已通过远端 CI。
 
 许可沿用仓库现有的 [专有评估许可](LICENSE)。项目计划通用化后开源，但当前许可尚未切换；
 对外开源发布前需要由维护者选定许可证并更新声明。
