@@ -9,10 +9,10 @@
 
 | 能力 | 实现 |
 | --- | --- |
-| HTTP/HTTPS 请求 | `xat/apicall.py`：api_call 返回原生 requests.Response；请求与响应结构由业务决定 |
-| 用例生命周期 | `xat/case.py`：XBaseCase 复用 unittest 的准备、断言、收尾和 cleanup，每个测试方法拥有独立 context |
-| 文件发现 | `xat/cmd/xatrun.py`：目录递归查找 test*.py，单文件精确加载，同次按规范化绝对路径去重 |
-| 用例选择 | 仅当前模块定义的 XBaseCase 子类及 test_* 方法，支持间接继承，排除导入类和重复别名 |
+| HTTP/HTTPS 请求 | `xat/http.py`：request 返回原生 requests.Response；请求与响应结构由业务决定 |
+| 用例生命周期 | `xat/case.py`：BaseCase 复用 unittest 的准备、断言、收尾和 cleanup，每个测试方法拥有独立 context |
+| 文件发现 | `xat/cli.py`：目录递归查找 test*.py，单文件精确加载，同次按规范化绝对路径去重 |
+| 用例选择 | 仅当前模块定义的 BaseCase 子类及 test_* 方法，支持间接继承，排除导入类和重复别名 |
 | 业务示例 | `demo/`：9 个场景覆盖创建、查询、清理、必填、类型、负数、零和单笔限购边界 |
 | 独立安装 | 根目录 pyproject.toml；wheel 只包含 xat 包及分发元数据和许可证 |
 
@@ -54,3 +54,5 @@ python -m unittest discover -s tests -v
 符号链接回归在上述 Linux 环境实际执行，没有跳过。
 
 现行用法见 [接入说明](INTEGRATION.md)，支持边界见 [支持范围](SUPPORT.md)。
+
+本页示例名称已同步到当前 API；初始版本的历史验证记录保持原结果。命名迁移见 [0.3.0 说明](NAMING_JSON_LOGGING.md)。

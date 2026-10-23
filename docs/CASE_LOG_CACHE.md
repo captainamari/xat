@@ -1,7 +1,7 @@
 # 用例增强、项目日志与方法缓存
 
-本轮基于已合并 PR #1 的 main（bd23c99e46c8934a786a19ccdf80ac74b9e645a4），包版本为 0.2.0。
-保留 api_call、test_*、setup/teardown 与 xat run 的使用方式，新增能力均围绕业务脚本编写。
+这些能力最初在 0.2.0 引入。本页示例已同步为 0.3.0 命名；底部保留 0.2.0 的历史验证记录。
+当前命名迁移、日志样式和 JSON 视图见 [0.3.0 使用说明](NAMING_JSON_LOGGING.md)。
 
 ## 附件评审与采用范围
 
@@ -10,7 +10,7 @@
 
 | 参考内容 | 评审结论 | xat 实现 |
 | --- | --- | --- |
-| case：name/desc、x_name、check_is_case | 与公司基础设施无关，适合统一用例描述和识别 | 保留这些能力；描述接入 unittest 详细输出，发现器复用 check_is_case |
+| case：name/desc、x_name、check_is_case | 与公司基础设施无关，适合统一用例描述和识别 | 保留这些能力；描述接入 unittest 详细输出，发现器复用 is_case_class |
 | case：XCaseContext.get_global | 环境变量覆盖上下文适合本地及流水线 | 提供独立字典上下文、默认值和显式上下文注入 |
 | case：延迟抛出异常、middleware、as_execute | 原实现 before 不在保护范围，after 失败还可能遮住原始断言；另建执行流程会与 unittest 重复 | 保持原生 TestCase.run，使用 tearDown/addCleanup，分别保留主失败与清理失败 |
 | log：业务前缀、结构化对象、级别 | 通用；导入时 dictConfig 且 disable_existing_loggers=True 会干扰宿主日志 | LoggerAdapter + 显式配置，只管理 xat 自有控制台 handler |
@@ -22,12 +22,12 @@
 原 memoize 的局部 cache_keys 不继续提供：影响结果的参数应全部进入缓存键。
 原 mock 还存在 append 返回 None 后覆盖列表、pop 修改原始状态的问题；这些代码不直接迁入 xat。
 
-## 1. XBaseCase 与上下文
+## 1. BaseCase 与上下文
 
 ```python
-from xat import XBaseCase
+from xat import BaseCase
 
-class OrderTests(XBaseCase):
+class OrderTests(BaseCase):
     name = "订单校验"
     desc = "测试订单业务规则"
 
@@ -40,12 +40,12 @@ class OrderTests(XBaseCase):
         self.assertTrue(self.context["base_url"])
 ```
 
-- `context` 是 XCaseContext，继承 dict，已有下标、get、update 等写法不变。
+- `context` 是 CaseContext，继承 dict，已有下标、get、update 等写法不变。
 - `get_global(name, default=None)` 每次按环境变量 → 当前字典 → 默认值读取。空环境变量仍优先；环境变量是字符串，不隐式转成数字或布尔值。
 - `name`、`desc` 是可选类属性。`-v` 描述优先使用测试方法 docstring，其次 desc，再其次 name；不会更改测试方法 ID。
-- `x_name()` 返回模块与类的限定名称；`self.id()` 还包含具体方法名。
+- `class_id()` 返回模块与类的限定名称；`self.id()` 还包含具体方法名。
 - `self.log` 的前缀是当前测试方法 ID，准备、测试和清理阶段都可用。
-- `check_is_case(obj)` 只识别 XBaseCase 的子类，允许间接继承，排除基类自身和实例。
+- `is_case_class(obj)` 只识别 BaseCase 的子类，允许间接继承，排除基类自身和实例。
 
 程序化构造用例时可注入上下文：
 
@@ -64,17 +64,17 @@ CLI 没有新增配置文件格式或 context 注入参数，仍可直接从环�
 ## 2. 日志
 
 ```python
-from xat import configure_logging, get_logger, x_log
+from xat import configure_logging, get_logger, logger
 
 configure_logging("INFO")  # 普通 Python 程序显式配置；xat run 已自动调用
 log = get_logger("orders")
 log.info("订单 %s 创建成功", "A-1")
 log.debug({"request": {"qty": 2}, "response": {"status": "created"}})
-x_log.warning("业务测试环境尚未准备完成")
+logger.warning("业务测试环境尚未准备完成")
 ```
 
 支持 debug/info/warning/error/critical/exception、标准 `%s` 参数和 extra 字段。
-直接传 dict/list/tuple 时，用 Python pprint 格式展示，保留中文与 Python 对象结构，不承诺 JSON 格式。
+直接传 JsonView 时先取原数据；传 dict/list/tuple 时，用 Python pprint 格式展示，保留中文与 Python 对象结构，不承诺 JSON 格式。
 输出包含业务前缀、时间、实际调用文件和行号、级别。exception 保留 traceback。
 
 ```bash
@@ -90,9 +90,9 @@ configure_logging 只设置 xat 的级别、自己的控制台 handler 和传播
 所有 get_logger 前缀共用项目级 logger，setLevel 调整的是项目日志级别。
 请求体、响应体及认证信息不会被自动收集；需要哪些诊断信息由业务显式记录。
 
-## 3. memoize / memorize
+## 3. memoize
 
-`memoize` 沿用附件中的名称，`memorize` 是同一个装饰器，二者任选一个。
+`memoize` 是方法缓存的统一入口。
 支持 `@memoize`、`@memoize()` 和 `@memoize(maxsize=128)`。
 
 ```python
@@ -121,7 +121,7 @@ request_template.cache_clear()
 - 类方法/静态方法使用 `@classmethod` 或 `@staticmethod` 在外、`@memoize` 在内的装饰顺序。
 - 仅支持同步非生成器函数；拒绝 coroutine/generator/async generator。继承 lru_cache 的线程安全存储行为，并发首次未命中可能重复计算，不提供单次执行保证。
 
-不要给创建订单等有副作用的操作加缓存；本轮 api_call 不加装饰器。
+不要给创建订单等有副作用的操作加缓存；本轮 request 不加装饰器。
 演示中的缓存只保存稳定请求模板，修改模板副本后仍会实际发送 HTTP 请求。
 
 ## 4. callstack / mock 的接入边界
@@ -136,6 +136,8 @@ Python 的 unittest.mock 只能替换本地进程对象，不能等价替代这�
 本轮不增加空的 CallStackManager/MockManager、适配器注册中心或专用配置目录。
 
 ## 验证记录
+
+以下为 0.2.0 交付时的记录；0.3.0 验证结果见 [本轮说明](NAMING_JSON_LOGGING.md#验证记录)。
 
 环境：Linux / Python 3.12.14 / requests 2.34.2 / urllib3 2.8.0。
 

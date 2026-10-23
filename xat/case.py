@@ -7,7 +7,7 @@ import unittest
 from xat.log import get_logger
 
 
-class XCaseContext(dict):
+class CaseContext(dict):
     """字典上下文；get_global 依次读取环境变量、当前字典、默认值。"""
 
     def get_global(self, name, default=None):
@@ -18,7 +18,7 @@ class XCaseContext(dict):
         return self.get(name, default)
 
 
-class XBaseCase(unittest.TestCase):
+class BaseCase(unittest.TestCase):
     """每个 test_* 方法一份 context，使用原生 unittest 生命周期与清理机制。
 
     可覆盖 setup(context)/teardown(context)，或使用原生 setUp()/tearDown()。
@@ -33,11 +33,11 @@ class XBaseCase(unittest.TestCase):
         super().__init__(methodName)
         if context is not None and not isinstance(context, Mapping):
             raise TypeError("context 必须是映射或 None")
-        self.context = XCaseContext(deepcopy(dict(context)) if context is not None else {})
+        self.context = CaseContext(deepcopy(dict(context)) if context is not None else {})
         self.log = get_logger(self.id())
 
     @classmethod
-    def x_name(cls):
+    def class_id(cls):
         """类标识；单条测试方法的标识继续使用 self.id()。"""
         return cls.__module__ + "." + cls.__qualname__
 
@@ -57,6 +57,6 @@ class XBaseCase(unittest.TestCase):
         """setup 成功后，无论测试通过或失败都执行。"""
 
 
-def check_is_case(obj):
-    """判断框架用例类，包括间接子类，排除 XBaseCase 自身及实例。"""
-    return isinstance(obj, type) and obj is not XBaseCase and issubclass(obj, XBaseCase)
+def is_case_class(obj):
+    """判断框架用例类，包括间接子类，排除 BaseCase 自身及实例。"""
+    return isinstance(obj, type) and obj is not BaseCase and issubclass(obj, BaseCase)

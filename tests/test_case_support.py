@@ -2,12 +2,12 @@
 import unittest
 from unittest.mock import patch
 
-from xat import XBaseCase, XCaseContext, check_is_case
+from xat import BaseCase, CaseContext, is_case_class
 
 
 class CaseSupportTests(unittest.TestCase):
     def test_context_is_dict_with_live_environment_precedence(self):
-        context = XCaseContext(XAT_TEST_VALUE="local")
+        context = CaseContext(XAT_TEST_VALUE="local")
         self.assertIsInstance(context, dict)
         with patch.dict("os.environ", {}, clear=True):
             self.assertEqual(context.get_global("XAT_TEST_VALUE"), "local")
@@ -22,7 +22,7 @@ class CaseSupportTests(unittest.TestCase):
             context.get_global(123)
 
     def test_injected_nested_context_is_independent(self):
-        class Case(XBaseCase):
+        class Case(BaseCase):
             def test_value(self): pass
         initial = {"nested": {"values": []}}
         first = Case("test_value", context=initial)
@@ -30,12 +30,12 @@ class CaseSupportTests(unittest.TestCase):
         first.context["nested"]["values"].append(1)
         self.assertEqual(second.context["nested"]["values"], [])
         self.assertEqual(initial["nested"]["values"], [])
-        self.assertIsInstance(first.context, XCaseContext)
+        self.assertIsInstance(first.context, CaseContext)
         with self.assertRaises(TypeError):
             Case("test_value", context=[])
 
     def test_metadata_preserves_method_identity_and_description(self):
-        class Case(XBaseCase):
+        class Case(BaseCase):
             name = "订单测试"
             desc = "创建订单的业务校验"
             def test_plain(self): pass
@@ -44,22 +44,22 @@ class CaseSupportTests(unittest.TestCase):
         plain = Case("test_plain")
         self.assertEqual(plain.shortDescription(), Case.desc)
         self.assertEqual(Case("test_documented").shortDescription(), "具体场景说明。")
-        self.assertEqual(plain.id(), Case.x_name() + ".test_plain")
+        self.assertEqual(plain.id(), Case.class_id() + ".test_plain")
         self.assertEqual(plain.log.extra["prefix"], plain.id())
         Case.desc = ""
         self.assertEqual(plain.shortDescription(), Case.name)
 
     def test_case_detection_includes_indirect_subclasses(self):
-        class Parent(XBaseCase): pass
+        class Parent(BaseCase): pass
         class Child(Parent): pass
         for value in (Parent, Child):
-            self.assertTrue(check_is_case(value))
-        for value in (XBaseCase, unittest.TestCase, object, None, {}, Parent()):
-            self.assertFalse(check_is_case(value))
+            self.assertTrue(is_case_class(value))
+        for value in (BaseCase, unittest.TestCase, object, None, {}, Parent()):
+            self.assertFalse(is_case_class(value))
 
     def test_failed_cleanup_keeps_other_cleanup_and_original_failure(self):
         events = []
-        class Case(XBaseCase):
+        class Case(BaseCase):
             def setup(self, context):
                 self.addCleanup(events.append, "last cleanup")
                 self.addCleanup(self.fail, "cleanup failed")

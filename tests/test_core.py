@@ -7,7 +7,7 @@ import unittest
 
 import requests
 
-from xat import XBaseCase, api_call
+from xat import BaseCase, request
 
 
 class HttpTests(unittest.TestCase):
@@ -56,7 +56,7 @@ class HttpTests(unittest.TestCase):
         cls.thread.join()
 
     def test_json_headers_and_query_are_not_wrapped_in_a_company_protocol(self):
-        response = api_call("POST", self.url + "/echo", params={"page": 2},
+        response = request("POST", self.url + "/echo", params={"page": 2},
                             json={"name": "alice"}, headers={"X-Key": "local-demo"})
         self.assertIsInstance(response, requests.Response)
         body = response.json()
@@ -67,50 +67,50 @@ class HttpTests(unittest.TestCase):
     def test_form_and_bytes_bodies(self):
         for data, expected in [({"name": "alice"}, "name=alice"), (b"raw-body", "raw-body")]:
             with self.subTest(data=data):
-                response = api_call("POST", self.url + "/echo", data=data)
+                response = request("POST", self.url + "/echo", data=data)
                 self.assertEqual(response.json()["body"], expected)
 
     def test_http_errors_remain_available_for_negative_assertions(self):
-        response = api_call("GET", self.url + "/bad")
+        response = request("GET", self.url + "/bad")
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.json()["path"], "/bad")
 
     def test_redirect_requires_explicit_opt_in(self):
-        response = api_call("GET", self.url + "/redirect")
+        response = request("GET", self.url + "/redirect")
         self.assertEqual(response.status_code, 302)
         self.assertEqual(response.headers["Location"], "/target")
-        response = api_call("GET", self.url + "/redirect", allow_redirects=True)
+        response = request("GET", self.url + "/redirect", allow_redirects=True)
         self.assertEqual(response.json()["path"], "/target")
 
     def test_session_sharing_is_explicit(self):
-        api_call("GET", self.url + "/cookie")
-        self.assertIsNone(api_call("GET", self.url + "/echo").json()["cookie"])
+        request("GET", self.url + "/cookie")
+        self.assertIsNone(request("GET", self.url + "/echo").json()["cookie"])
         with requests.Session() as session:
-            api_call("GET", self.url + "/cookie", session=session)
-            self.assertEqual(api_call("GET", self.url + "/echo", session=session).json()["cookie"], "sid=demo")
+            request("GET", self.url + "/cookie", session=session)
+            self.assertEqual(request("GET", self.url + "/echo", session=session).json()["cookie"], "sid=demo")
 
     def test_ambiguous_body_is_rejected_before_sending(self):
         before = len(self.server.hits)
         with self.assertRaisesRegex(ValueError, "二选一"):
-            api_call("POST", self.url + "/echo", json={}, data=b"")
+            request("POST", self.url + "/echo", json={}, data=b"")
         self.assertEqual(len(self.server.hits), before)
 
     def test_request_after_send_is_not_retried(self):
         before = self.server.hits.count("/drop")
         with self.assertRaises(requests.ConnectionError):
-            api_call("POST", self.url + "/drop", json={"create": True})
+            request("POST", self.url + "/drop", json={"create": True})
         self.assertEqual(self.server.hits.count("/drop") - before, 1)
 
     def test_timeout_is_a_network_error(self):
         with self.assertRaises(requests.Timeout):
-            api_call("GET", self.url + "/slow", timeout=0.02)
+            request("GET", self.url + "/slow", timeout=0.02)
 
 
 class LifecycleTests(unittest.TestCase):
     def test_failed_test_still_runs_teardown_and_cleanup(self):
         events = []
 
-        class Case(XBaseCase):
+        class Case(BaseCase):
             def setup(self, context):
                 context["value"] = "ready"
                 events.append("setup")
@@ -131,7 +131,7 @@ class LifecycleTests(unittest.TestCase):
     def test_partial_setup_failure_runs_registered_cleanups_in_reverse_order(self):
         events = []
 
-        class Case(XBaseCase):
+        class Case(BaseCase):
             def setup(self, context):
                 self.addCleanup(events.append, "first resource")
                 self.addCleanup(events.append, "second resource")
@@ -151,7 +151,7 @@ class LifecycleTests(unittest.TestCase):
     def test_context_is_independent_for_each_method(self):
         contexts = []
 
-        class Case(XBaseCase):
+        class Case(BaseCase):
             def setup(self, context):
                 self.assertEqual(context, {})
                 contexts.append(context)
@@ -170,7 +170,7 @@ class LifecycleTests(unittest.TestCase):
         self.assertIsNot(contexts[0], contexts[1])
 
     def test_native_unittest_setup_style_works(self):
-        class Case(XBaseCase):
+        class Case(BaseCase):
             def setUp(self):
                 self.context["native"] = True
 

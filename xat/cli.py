@@ -9,7 +9,7 @@ from pathlib import Path
 import sys
 import unittest
 
-from xat.case import check_is_case
+from xat.case import is_case_class
 from xat.log import configure_logging
 
 
@@ -84,7 +84,7 @@ def collect(path, pattern="test*.py"):
             module = load_module(file)
             seen_classes = set()
             for value in vars(module).values():
-                if (check_is_case(value)
+                if (is_case_class(value)
                         and value.__module__ == module.__name__
                         and value not in seen_classes):
                     seen_classes.add(value)
@@ -102,15 +102,19 @@ def collect(path, pattern="test*.py"):
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="xat", description="最小 HTTP 业务测试运行器")
     commands = parser.add_subparsers(dest="command", required=True)
-    run = commands.add_parser("run", help="运行一个目录或文件中的 XBaseCase 用例")
+    run = commands.add_parser("run", help="运行一个目录或文件中的 BaseCase 用例")
     run.add_argument("path", help="测试目录或 .py 文件")
     run.add_argument("-p", "--pattern", default="test*.py", help="目录发现模式，默认 test*.py")
     run.add_argument("-v", "--verbose", action="store_true", help="逐项显示用例名称")
     run.add_argument("--log-level", default="INFO",
                      choices=["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"],
                      help="xat 日志级别，默认 INFO；-v 仅控制用例结果详细度")
+    run.add_argument("--log-style", default="standard", choices=["standard", "simple"],
+                     help="日志格式，默认 standard")
+    run.add_argument("--color", default="auto", choices=["auto", "always", "never"],
+                     help="日志颜色，默认 auto；重定向时自动使用纯文本")
     args = parser.parse_args(argv)
-    configure_logging(args.log_level)
+    configure_logging(args.log_level, style=args.log_style, color=args.color)
     try:
         suite = collect(args.path, args.pattern)
     except (ValueError, OSError, ImportError) as exc:

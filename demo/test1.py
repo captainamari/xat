@@ -2,15 +2,15 @@
 import os
 import unittest
 
-from xat import XBaseCase, api_call
+from xat import BaseCase, request
 
 
-class InvalidOrderTests(XBaseCase):
+class InvalidOrderTests(BaseCase):
     def setup(self, context):
         context["base_url"] = os.environ.get("XAT_DEMO_URL", "http://127.0.0.1:8080").rstrip("/")
 
     def test_invalid_quantity(self):
-        response = api_call("POST", self.context["base_url"] + "/orders", json={"qty": 0})
+        response = request("POST", self.context["base_url"] + "/orders", json={"qty": 0})
         self.assertEqual(response.status_code, 400, response.text)
         self.assertIn("qty", response.json()["error"])
 
