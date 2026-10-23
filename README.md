@@ -3,8 +3,10 @@
 xat 是一个轻量的 Python 接口业务测试框架，提供 HTTP 请求、测试用例生命周期和命令行批量执行能力。
 使用者通过 Python 编写业务场景，按自己的接口规范、认证方式和测试环境进行定制。
 
-当前版本在 initial 基础上提供用例上下文、项目日志和可选的方法缓存，继续保持本地编写与批量回归的最小流程。HTTP/HTTPS 请求由 requests 发送，
+当前版本 0.3.0 提供用例上下文、彩色日志、可选的方法缓存和 JSON 访问视图，保持本地编写与批量回归的最小流程。HTTP/HTTPS 请求由 requests 发送，
 请求体、响应格式和业务成功条件由用例决定；用例基类与运行器本身不绑定通信协议。
+
+0.3.0 统一了公开 API 命名，旧脚本需按 [命名迁移表](docs/NAMING_JSON_LOGGING.md#命名与迁移) 更新导入和调用。
 
 适合这样的工作方式：为接口的正常流程、入参必填/类型/边界和业务规则分别编写测试，
 批量执行后查看每个场景的结果，用于开发自测和后续回归。
@@ -13,13 +15,14 @@ xat 是一个轻量的 Python 接口业务测试框架，提供 HTTP 请求、�
 
 | 能力 | 当前提供的功能 |
 | --- | --- |
-| HTTP 请求 | `api_call` 支持 HTTP/HTTPS、查询参数、JSON、表单、请求头和显式 Session；返回原生响应，业务结构由使用者定义 |
-| 批量执行 | `xat run` 递归发现 `test*.py` 中的 `XBaseCase` 子类，执行 `test_*` 方法；按解析后的绝对路径去重，也可只运行一个文件 |
+| HTTP 请求 | `request` 支持 HTTP/HTTPS、查询参数、JSON、表单、请求头和显式 Session；返回原生响应，业务结构由使用者定义 |
+| 批量执行 | `xat run` 递归发现 `test*.py` 中的 `BaseCase` 子类，执行 `test_*` 方法；按解析后的绝对路径去重，也可只运行一个文件 |
 | 断言 | 继承 unittest 的 `assertEqual`、`assertIn`、`assertRaises` 等断言，可验证状态码、响应字段及业务规则 |
 | 用例骨架与清理 | `setup`、测试方法、`teardown` 组织单个场景；`addCleanup` 登记资源回收；每个方法有独立上下文 |
-| 日志 | DEBUG/INFO/WARNING/ERROR 等级过滤，用例标识或业务前缀、调用文件/行号和异常堆栈；CLI 可指定日志级别 |
+| 日志 | 等级过滤、用例/业务标识、调用位置、异常堆栈；标准/简洁格式、自定义格式和可控颜色 |
+| JSON 访问 | 可选的 `JsonView`，支持点访问、下标、列表遍历和修改，字段严格按原名读取 |
 | 上下文与配置读取 | `self.context` 存放当前场景的数据；`get_global` 按环境变量、上下文、默认值的顺序读取 |
-| 方法缓存 | 显式使用 `memoize` / `memorize`，有界缓存、返回副本、可清空；适合稳定模板等数据，HTTP 请求不自动缓存 |
+| 方法缓存 | 显式使用 `memoize`，有界缓存、返回副本、可清空；适合稳定模板等数据，HTTP 请求不自动缓存 |
 | 执行结果 | unittest 文本结果、失败详情和进程退出码，可供本地脚本或流水线调用 |
 
 “用例脚手架”目前指可继承的基类和可复制的示例，尚未提供自动生成项目或文件的命令。
@@ -87,23 +90,23 @@ OK
 从 `demo/test.py` 复制开始。下面是业务接入模板，保存为 `test_users.py`，将地址、路径和预期字段替换成自己的接口约定：
 
 ```python
-from xat import XBaseCase, api_call
+from xat import BaseCase, request
 
-class UserTests(XBaseCase):
+class UserTests(BaseCase):
     def setup(self, context):
         context["base_url"] = "http://你的测试服务"
         context["user_id"] = None
 
     def test_create_user(self):
         ctx = self.context
-        response = api_call("POST", ctx["base_url"] + "/users", json={"name": "test-user"})
+        response = request("POST", ctx["base_url"] + "/users", json={"name": "test-user"})
         self.assertEqual(response.status_code, 201, response.text)
         ctx["user_id"] = response.json()["id"]
         self.assertEqual(response.json()["name"], "test-user")
 
     def teardown(self, context):
         if context["user_id"] is not None:
-            response = api_call("DELETE", context["base_url"] + "/users/" + str(context["user_id"]))
+            response = request("DELETE", context["base_url"] + "/users/" + str(context["user_id"]))
             self.assertEqual(response.status_code, 204, response.text)
 ```
 
@@ -114,12 +117,12 @@ class UserTests(XBaseCase):
 ## 命令行与结果
 
 ```text
-xat run <目录或.py文件> [-v] [-p test*.py] [--log-level INFO]
+xat run <目录或.py文件> [-v] [-p test*.py] [--log-level INFO] [--log-style standard|simple] [--color auto|always|never]
 ```
 
 - 目录入口递归查找 `test*.py`，普通嵌套目录不要求 `__init__.py`；`-p` 可更改文件名模式。
 - 文件入口只加载指定 `.py` 文件，不递归；明确指定的文件不受名称模式限制。
-- 只收集当前模块定义的 `XBaseCase` 子类，支持间接继承；只执行 `test_*` 方法。
+- 只收集当前模块定义的 `BaseCase` 子类，支持间接继承；只执行 `test_*` 方法。
 - 导入的测试类、同一类的重复别名不重复收集；原生 `unittest.TestCase` 请用 unittest 命令运行。
 - 同一次命令按 `Path.resolve()` 后的绝对路径去重，符号链接指向同一文件时只收集一次；再次运行命令会重新执行。
 - 一个文件内的多个测试类、多个方法都执行。不同目录的同名脚本各自执行。
@@ -128,7 +131,7 @@ xat run <目录或.py文件> [-v] [-p test*.py] [--log-level INFO]
 
 一个文件组织一组相关场景，一个 `test_*` 方法表达一个可独立运行的场景。
 同一场景的多个请求按顺序写在该方法中，不让不同测试方法依赖执行顺序或共享 context。
-当前仍使用 `XBaseCase` 名称；命令是 `xat run`，实现位于 `xatrun.py`。
+用例基类为 `BaseCase`；命令是 `xat run`，实现位于 `xat/cli.py`。
 
 | 退出码 | 含义 |
 | --- | --- |
@@ -152,7 +155,7 @@ configure_logging("INFO")
 log = get_logger("orders")
 log.info("开始处理订单 %s", "A-1")
 
-@memoize(maxsize=128)  # memorize 是相同装饰器的另一种拼写
+@memoize(maxsize=128)
 def request_template(sku):
     return {"sku": sku, "qty": 1}
 
@@ -164,15 +167,38 @@ request_template.cache_clear()
 完整用法见 [用例、日志与缓存](docs/CASE_LOG_CACHE.md)，可执行场景见 `demo/test_support.py`。
 查看业务 DEBUG 日志：`xat run demo/test_support.py -v --log-level DEBUG`。
 
+简洁彩色日志：`xat run demo/test_support.py --log-style simple --color always`。
+默认颜色为 `auto`，重定向输出时使用纯文本；`--color never` 可显式关闭。
+Python 程序可用 `configure_logging(style="simple", color="auto")`，也可传 `fmt` 和 `datefmt` 自定义格式。
+
+## JSON 访问视图
+
+`request` 返回原生 Response；需要方便访问嵌套字段时，显式包装 JSON：
+
+```python
+from xat import JsonView
+
+body = JsonView({"data": {"orders": [{"amount": 100}]}})
+assert body.data.orders[0].amount == 100
+body.data.orders[0].amount = 200
+assert body["data"]["orders"][0]["amount"] == 200
+raw = body.to_raw()  # 原数据引用；可传给 request(..., json=raw)
+```
+
+视图修改作用于原数据；需要独立副本时使用 `copy.deepcopy(body)`。
+字段缺失正常报错，不自动转换大小写或驼峰/下划线。`items` 等与方法重名的字段使用 `body["items"]`。
+完整规则和日志样式用法见 [JSON 与日志说明](docs/NAMING_JSON_LOGGING.md)。
+
 ## 项目结构与更多文档
 
 ```text
 xat/
-  apicall.py         通用 HTTP 请求
-  case.py            用例基类、描述与独立上下文
-  log.py             项目日志与控制台配置
-  util/decorator.py  memoize / memorize 方法缓存
-  cmd/xatrun.py      命令行发现与执行
+  http.py           通用 HTTP 请求
+  case.py           用例基类、描述与独立上下文
+  log.py            项目日志与控制台配置
+  cache.py          memoize 方法缓存
+  json_view.py      JSON 访问视图
+  cli.py            命令行发现与执行
 demo/
   server.py         本地示例订单服务
   test.py           创建、查询、断言与清理
@@ -195,7 +221,7 @@ python -m unittest discover -s tests -v
 ```
 
 回归使用本地 HTTP 服务，无需访问公司或外部业务环境。执行环境与结果见
-[当前实现与验证记录](docs/CASE_LOG_CACHE.md#验证记录)；没有声称已通过远端 CI。
+[当前实现与验证记录](docs/NAMING_JSON_LOGGING.md#验证记录)；没有声称已通过远端 CI。
 
 许可沿用仓库现有的 [专有评估许可](LICENSE)。项目计划通用化后开源，但当前许可尚未切换；
 对外开源发布前需要由维护者选定许可证并更新声明。

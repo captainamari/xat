@@ -5,9 +5,9 @@
 ## 1. 请求和响应不规定业务结构
 
 ```python
-from xat import api_call
+from xat import request
 
-response = api_call("POST", base_url + "/users",
+response = request("POST", base_url + "/users",
                     json={"name": "alice"},
                     headers={"Authorization": "Bearer " + token})
 self.assertEqual(response.status_code, 200, response.text)
@@ -28,7 +28,7 @@ user = body["data"]
 ## 2. 生命周期函数
 
 每个 `test_*` 方法独立执行：`setup(context)` → `test_*()` → `teardown(context)` → 已登记的 cleanup。
-`self.context` 是该测试实例独有的 XCaseContext 字典，支持 get_global 读取环境变量。原生 `setUp()/tearDown()` 同样可用；任选一种风格，避免混用。
+`self.context` 是该测试实例独有的 CaseContext 字典，支持 get_global 读取环境变量。原生 `setUp()/tearDown()` 同样可用；任选一种风格，避免混用。
 不要覆盖 `run()`，它是 unittest 的执行入口。
 
 - setup 成功后，测试通过、失败或抛异常都会执行 teardown。
@@ -55,7 +55,7 @@ def setup(self, context):
     self.addCleanup(context["session"].close)
 
 def test_profile(self):
-    response = api_call("GET", base_url + "/profile", session=self.context["session"])
+    response = request("GET", base_url + "/profile", session=self.context["session"])
     self.assertEqual(response.status_code, 200, response.text)
 ```
 
@@ -64,7 +64,7 @@ def test_profile(self):
 业务目录可放在单独仓库。先在同一 Python 环境中安装 xat，再执行 `xat run 路径 -v`。
 递归发现普通目录无需 `__init__.py`。若使用 `from .helper import ...`，则将相关目录声明为标准 Python 包，保留 `__init__.py`。
 普通目录中的独立脚本按绝对路径生成独立模块名，不依赖当前工作目录来导入同目录工具；需要共享代码时采用上述包结构。
-默认文件名匹配 `test*.py`，类继承 `XBaseCase`，方法名以 `test_` 开头。支持间接继承及继承的测试方法。
+默认文件名匹配 `test*.py`，类继承 `BaseCase`，方法名以 `test_` 开头。支持间接继承及继承的测试方法。
 只收集当前文件定义的测试类，导入类不在当前文件重复执行。原生 unittest 类继续用原生 unittest 运行器执行。
 显式传入文件只运行该文件；同次目录扫描按规范化绝对路径去重，不记录跨运行的“已执行”状态。
 环境地址、账号、token 等用你现有的环境变量或配置文件读取；不要将凭证写入可提交的样例。
@@ -104,7 +104,10 @@ python -m unittest discover -s demo -t . -v
 | teardown 与 cleanup 的执行机制 | 如何创建、删除或恢复资源 |
 | CLI、标准文本输出和退出码 | 环境配置以及由哪套流水线触发 |
 
-用例基类与运行器不要求使用 api_call；有其他协议需求的项目可以在测试方法里调用自己的 SDK。
+用例基类与运行器不要求使用 request；有其他协议需求的项目可以在测试方法里调用自己的 SDK。
 当前不增加多协议适配体系，也不依赖管理平台、账号池或远程执行服务。
 
 用例描述、上下文注入、项目日志和方法缓存的详细说明见 [用例、日志与缓存](CASE_LOG_CACHE.md)。
+
+需要嵌套 JSON 点访问时显式使用 `JsonView(response.json())`；发送包装后的请求体时传 `json=body.to_raw()`。
+JSON 字段名称、日志样式和旧脚本迁移见 [0.3.0 说明](NAMING_JSON_LOGGING.md)。

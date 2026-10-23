@@ -31,8 +31,8 @@ class DiscoveryTests(unittest.TestCase):
         self.write("business/__init__.py", "")
         self.write("business/nested/__init__.py", "")
         file = self.write("business/test_order.py", """
-            from xat import XBaseCase
-            class Order(XBaseCase):
+            from xat import BaseCase
+            class Order(BaseCase):
                 def test_selected(self): pass
         """)
         self.write("business/nested/test_order.py", 'raise RuntimeError("UNSELECTED")')
@@ -44,8 +44,8 @@ class DiscoveryTests(unittest.TestCase):
     def test_plain_nested_directories_and_same_names_are_distinct(self):
         for folder in ("a/deeper", "b"):
             self.write(folder + "/test_order.py", """
-                from xat import XBaseCase
-                class Order(XBaseCase):
+                from xat import BaseCase
+                class Order(BaseCase):
                     def test_one(self): pass
                     def test_two(self): pass
             """)
@@ -58,23 +58,23 @@ class DiscoveryTests(unittest.TestCase):
     def test_only_local_subclasses_and_test_methods_without_duplicate_aliases(self):
         self.write("business/__init__.py", "")
         self.write("business/base.py", """
-            from xat import XBaseCase
-            class BusinessBase(XBaseCase):
+            from xat import BaseCase
+            class BusinessBase(BaseCase):
                 def test_inherited(self): pass
         """)
         self.write("business/test_cases.py", """
             import unittest
             from .base import BusinessBase
-            from xat import XBaseCase
+            from xat import BaseCase
             class First(BusinessBase):
                 def test_own(self): pass
                 def testWithoutUnderscore(self): raise AssertionError('WRONG_METHOD')
             Alias = First
-            class Second(XBaseCase):
+            class Second(BaseCase):
                 def test_second(self): pass
             class Plain(unittest.TestCase):
                 def test_plain(self): raise AssertionError('WRONG_BASE')
-            class RunOnly(XBaseCase):
+            class RunOnly(BaseCase):
                 def runTest(self): raise AssertionError('WRONG_ENTRY')
         """)
         p = self.run_cli(self.folder)
@@ -84,14 +84,14 @@ class DiscoveryTests(unittest.TestCase):
     def test_imported_test_class_is_not_executed_again(self):
         self.write("business/__init__.py", "")
         self.write("business/test_one.py", """
-            from xat import XBaseCase
-            class Original(XBaseCase):
+            from xat import BaseCase
+            class Original(BaseCase):
                 def test_original(self): pass
         """)
         self.write("business/test_two.py", """
             from .test_one import Original
-            from xat import XBaseCase
-            class Second(XBaseCase):
+            from xat import BaseCase
+            class Second(BaseCase):
                 def test_second(self): pass
         """)
         p = self.run_cli(self.folder)
@@ -101,8 +101,8 @@ class DiscoveryTests(unittest.TestCase):
     def test_symlink_dedup_cycle_and_fresh_cli_run(self):
         file = self.write("real/test_order.py", """
             from pathlib import Path
-            from xat import XBaseCase
-            class Order(XBaseCase):
+            from xat import BaseCase
+            class Order(BaseCase):
                 def test_run(self):
                     with Path('executions.txt').open('a') as output: output.write('run\\n')
         """)
@@ -121,8 +121,8 @@ class DiscoveryTests(unittest.TestCase):
     def test_import_error_keeps_path_and_other_tests(self):
         broken = self.write("a/test_broken.py", 'raise RuntimeError("BROKEN_IMPORT")')
         self.write("b/test_good.py", """
-            from xat import XBaseCase
-            class Good(XBaseCase):
+            from xat import BaseCase
+            class Good(BaseCase):
                 def test_still_runs(self): pass
         """)
         p = self.run_cli(self.folder)

@@ -1,7 +1,7 @@
 """缓存键、结果隔离、失效和实例方法行为。"""
 import unittest
 
-from xat import XBaseCase, memoize, memorize
+from xat import BaseCase, memoize
 
 
 class MemoizeTests(unittest.TestCase):
@@ -22,7 +22,7 @@ class MemoizeTests(unittest.TestCase):
         self.assertEqual(build.__name__, "build")
 
     def test_types_and_string_boundaries_do_not_collide(self):
-        @memorize
+        @memoize
         def identify(a, b=""):
             return type(a).__name__, a, b
         self.assertNotEqual(identify(1), identify("1"))
@@ -81,7 +81,7 @@ class MemoizeTests(unittest.TestCase):
         self.assertEqual(first.read(key="name"), ("first", "name"))
         self.assertEqual(second.read(), ("second", "name"))
         self.assertEqual(first.read.cache_info().hits, 1)
-        class Case(XBaseCase):
+        class Case(BaseCase):
             @memoize
             def read(self): return self.context["value"]
         a, b = Case(context={"value": 1}), Case(context={"value": 2})

@@ -19,7 +19,7 @@ class _InstanceKey:
 def memoize(function=None, *, maxsize=128):
     """按完整参数缓存，同义调用归一化；结果存入及返回时均 deepcopy。
 
-    支持 @memoize、@memoize()、@memoize(maxsize=N)，memorize 为同义入口。
+    支持 @memoize、@memoize()、@memoize(maxsize=N)。
     普通参数必须可哈希，返回值必须可 deepcopy；异常不缓存。
     self/cls 按身份区分，缓存最多保留 maxsize 项；0 表示不保存缓存。
     提供 cache_clear/cache_info；不提供 TTL 或跨进程持久化。
@@ -56,6 +56,3 @@ def memoize(function=None, *, maxsize=128):
         return wrapper
 
     return decorate if function is None else decorate(function)
-
-
-memorize = memoize

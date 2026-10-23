@@ -36,14 +36,14 @@ class CliTests(unittest.TestCase):
         self.write("business/__init__.py", "")
         self.write("business/helper.py", "VALUE = 42\n")
         file = self.write("business/test_one.py", """
-            from xat import XBaseCase
+            from xat import BaseCase
             from .helper import VALUE
-            class Case(XBaseCase):
+            class Case(BaseCase):
                 def test_value(self): self.assertEqual(VALUE, 42)
         """)
         self.write("business/test_two.py", """
-            from xat import XBaseCase
-            class Other(XBaseCase):
+            from xat import BaseCase
+            class Other(BaseCase):
                 def test_other(self): pass
         """)
         for path, count in [(file, 1), (file.parent, 2)]:
@@ -54,8 +54,8 @@ class CliTests(unittest.TestCase):
 
     def test_assertion_failure_and_cleanup_failure_both_survive(self):
         file = self.write("test_case.py", """
-            from xat import XBaseCase
-            class Case(XBaseCase):
+            from xat import BaseCase
+            class Case(BaseCase):
                 def test_business(self): self.fail("business defect")
                 def teardown(self, context): raise RuntimeError("cleanup defect")
         """)
@@ -66,8 +66,8 @@ class CliTests(unittest.TestCase):
 
     def test_failure_followed_by_skip_is_still_failure(self):
         file = self.write("test_case.py", """
-            from xat import XBaseCase
-            class Case(XBaseCase):
+            from xat import BaseCase
+            class Case(BaseCase):
                 def test_business(self): self.fail("real failure")
                 def teardown(self, context): self.skipTest("cleanup unavailable")
         """)
@@ -87,8 +87,8 @@ class CliTests(unittest.TestCase):
 
     def test_subtest_skips_are_visible_using_unittest_semantics(self):
         file = self.write("test_case.py", """
-            from xat import XBaseCase
-            class Case(XBaseCase):
+            from xat import BaseCase
+            class Case(BaseCase):
                 def test_business(self):
                     for n in range(2):
                         with self.subTest(n=n): self.skipTest("not configured")
@@ -104,8 +104,8 @@ class CliTests(unittest.TestCase):
             with self.subTest(statement=statement):
                 file = self.write("test_case.py", """
                     import unittest
-                    from xat import XBaseCase
-                    class Case(XBaseCase):
+                    from xat import BaseCase
+                    class Case(BaseCase):
                         @unittest.expectedFailure
                         def test_business(self): %s
                 """ % statement)
@@ -119,8 +119,8 @@ class CliTests(unittest.TestCase):
             with self.subTest(statement=statement):
                 file = self.write("test_case.py", """
                     import unittest
-                    from xat import XBaseCase
-                    class Case(XBaseCase):
+                    from xat import BaseCase
+                    class Case(BaseCase):
                         @classmethod
                         def setUpClass(cls): %s
                         def test_business(self): pass
@@ -131,8 +131,8 @@ class CliTests(unittest.TestCase):
 
     def test_custom_discovery_pattern(self):
         self.write("check_order.py", """
-            from xat import XBaseCase
-            class Case(XBaseCase):
+            from xat import BaseCase
+            class Case(BaseCase):
                 def test_business(self): pass
         """)
         p = self.run_cli(self.folder, "-p", "check*.py")
