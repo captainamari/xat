@@ -9,7 +9,7 @@
 | 用例 | CLI 仅收集当前模块定义的 BaseCase 子类（含间接继承）；支持 setup/teardown 及原生 setUp/tearDown |
 | 执行 | 默认当前进程串行；-c N 按文件启用独立子进程并发，文件内串行；多目录/文件入口按规范化绝对路径统一去重 |
 | 判定 | 使用 unittest 原生结果，保留跳过、subTest、预期失败和清理错误语义 |
-| 输出 | unittest 结果、断言、traceback；xat 日志默认 INFO，可用 --log-level 调整；请求体/响应体由业务显式记录 |
+| 输出 | 逐例开始/结束、分类用例清单、unittest traceback；HTTP 默认 INFO 展示请求与响应，可用 --http-log full/summary/off 调整 |
 | 上下文 | 每方法独立 CaseContext；get_global 按环境变量、上下文、默认值读取 |
 | 方法缓存 | 显式 memoize；同步函数、有界内存缓存、完整可哈希参数、返回深拷贝，可手动清空 |
 | JSON 视图 | 可选 JsonView；点访问、下标和遍历包装嵌套容器；修改原数据、严格字段名、显式取出原始数据 |
@@ -23,10 +23,10 @@ expectedFailure 不计入失败，unexpectedSuccess 判为失败。没有用例�
 如流水线要求禁止 skip，请在业务侧制定策略，本版不增加第二套门禁配置。
 
 不提供：Service/Endpoint 抽象、自定义中间件、自动登录与 token 缓存、自动业务重试、
-异步等待封装、JSON/JUnit 报告、链路采集、配置中心、管理平台、任务调度、分布式执行。
+异步等待封装、JUnit/HTML 报告、链路采集、配置中心、管理平台、任务调度、分布式执行。
 需要某项能力时，先在业务 Python 函数中实现，确认有重复需求再考虑抽入内核。
 
-框架不会自动脱敏你自己的 print、断言消息或异常文本。请不要主动输出凭证。
+日志不会自动脱敏；full 模式会记录显式请求头和报文，以及响应头和报文。有敏感数据时可选 summary/off，业务 print、断言消息和异常文本也由业务控制。
 网络请求的代理、证书等行为遵循 requests；HTTP 超时可以在每次调用时覆盖。
 
 普通多层目录无需声明包。使用相对导入的业务代码应采用标准 Python 包结构。
@@ -45,3 +45,6 @@ expectedFailure 不计入失败，unexpectedSuccess 判为失败。没有用例�
 结果汇总保留原生 unittest 计数；子进程异常退出为失败，中断返回 130。完整说明见 [运行器](RUNNER.md)。
 并发模式每个文件使用新进程，不跨文件共享模块状态、缓存和 Session；跨文件的数据库资源隔离由业务负责。
 本轮不提供方法级并发、数据驱动、自动重试或单任务超时；Ctrl+C 强制回收子进程，不保证外部业务资源清理。
+
+0.5.0 新增可选 JSON 报告、RunRequest/RunResult 和 HttpClient 扩展入口；原 request 返回类型及 case 行为不变。
+完整语义、能力边界和验证记录见 [结果与 HTTP 客户端](RESULTS_HTTP_CLIENT.md)。
