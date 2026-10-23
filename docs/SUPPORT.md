@@ -23,7 +23,7 @@ expectedFailure 不计入失败，unexpectedSuccess 判为失败。没有用例�
 如流水线要求禁止 skip，请在业务侧制定策略，本版不增加第二套门禁配置。
 
 不提供：Service/Endpoint 抽象、自定义中间件、自动登录与 token 缓存、自动业务重试、
-异步等待封装、JSON/JUnit 报告、链路采集、配置中心、管理平台、任务调度、分布式执行。
+异步等待封装、JUnit/HTML 报告、链路采集、配置中心、管理平台、任务调度、分布式执行。
 需要某项能力时，先在业务 Python 函数中实现，确认有重复需求再考虑抽入内核。
 
 框架不会自动脱敏你自己的 print、断言消息或异常文本。请不要主动输出凭证。
@@ -45,3 +45,6 @@ expectedFailure 不计入失败，unexpectedSuccess 判为失败。没有用例�
 结果汇总保留原生 unittest 计数；子进程异常退出为失败，中断返回 130。完整说明见 [运行器](RUNNER.md)。
 并发模式每个文件使用新进程，不跨文件共享模块状态、缓存和 Session；跨文件的数据库资源隔离由业务负责。
 本轮不提供方法级并发、数据驱动、自动重试或单任务超时；Ctrl+C 强制回收子进程，不保证外部业务资源清理。
+
+0.5.0 新增可选 JSON 报告、RunRequest/RunResult 和 HttpClient 扩展入口；原 request 返回类型及 case 行为不变。
+完整语义、能力边界和验证记录见 [结果与 HTTP 客户端](RESULTS_HTTP_CLIENT.md)。

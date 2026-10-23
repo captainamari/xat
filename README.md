@@ -3,7 +3,7 @@
 xat 是一个轻量的 Python 接口业务测试框架，提供 HTTP 请求、测试用例生命周期和命令行批量执行能力。
 使用者通过 Python 编写业务场景，按自己的接口规范、认证方式和测试环境进行定制。
 
-当前版本 0.4.0 提供文件级并发执行、用例上下文、彩色日志、可选的方法缓存和 JSON 访问视图。HTTP/HTTPS 请求由 requests 发送，
+当前版本 0.5.0 提供文件级并发执行、用例上下文、彩色日志、可选的方法缓存和 JSON 访问视图。HTTP/HTTPS 请求由 requests 发送，
 请求体、响应格式和业务成功条件由用例决定；用例基类与运行器本身不绑定通信协议。
 
 0.3.0 统一了公开 API 命名，旧脚本需按 [命名迁移表](docs/NAMING_JSON_LOGGING.md#命名与迁移) 更新导入和调用。
@@ -24,11 +24,12 @@ xat 是一个轻量的 Python 接口业务测试框架，提供 HTTP 请求、�
 | JSON 访问 | 可选的 `JsonView`，支持点访问、下标、列表遍历和修改，字段严格按原名读取 |
 | 上下文与配置读取 | `self.context` 存放当前场景的数据；`get_global` 按环境变量、上下文、默认值的顺序读取 |
 | 方法缓存 | 显式使用 `memoize`，有界缓存、返回副本、可清空；适合稳定模板等数据，HTTP 请求不自动缓存 |
-| 执行结果 | unittest 文本结果、失败详情和进程退出码，可供本地脚本或流水线调用 |
+| 执行结果 | unittest 文本结果、结构化 RunResult、可选 JSON 报告及稳定退出码 |
+| 可选 HTTP 扩展 | HttpClient、HttpRequest、HttpResponse 支持业务准备与响应扩展；原 request 保持原生返回类型 |
 
 “用例脚手架”目前指可继承的基类和可复制的示例，尚未提供自动生成项目或文件的命令。
 日志目前支持级别和来源区分，尚未提供独立的业务步骤报告、HTTP 链路追踪或按层分文件输出。
-结果目前为文本输出，未提供通过率百分比或 HTML 报告。
+结果默认仍为文本输出，可选 JSON 报告和 Python 结构化结果；未提供通过率百分比或 HTML 报告。
 
 ## 快速开始
 
@@ -122,6 +123,7 @@ class UserTests(BaseCase):
 ```text
 xatrun <目录或.py文件> [更多路径 ...] [-v] [-c N] [-p test*.py]
        [--log-level INFO] [--log-style standard|simple] [--color auto|always|never]
+       [--json-report result.json]
 ```
 
 - 目录入口递归查找 `test*.py`，普通嵌套目录不要求 `__init__.py`；`-p` 可更改文件名模式。
@@ -153,6 +155,26 @@ xatrun <目录或.py文件> [更多路径 ...] [-v] [-c N] [-p test*.py]
 串行使用标准 unittest 文本输出；并发按完成顺序输出每个文件的日志/结果，最后统一汇总计数和退出码。
 运行中的文件日志会在该文件完成后显示。子进程异常退出也会判为失败，不会丢失失败后返回成功。
 详细并发边界和计数说明见 [xatrun 使用说明](docs/RUNNER.md)。
+
+## 结构化结果与可选 HTTP 扩展
+
+现有 case 无需修改。需要程序读取结果或保存报告时使用：
+
+```bash
+xatrun demo -c 4 --json-report result.json
+```
+
+```python
+from xat import RunRequest, run
+result = run(RunRequest(paths=["demo"], concurrent=4))
+for case in result.cases:
+    print(case.case_id, case.status, case.issues)
+```
+
+报告区分方法结果、fixture/导入错误和 worker 异常，保留主失败与清理错误；
+`complete=False` 表示结果不完整。用例状态、HTTP 状态码、业务码和进程退出码分别解释。
+`request()` 仍返回原生 requests.Response；需要业务扩展时显式使用 `HttpClient`。
+完整模型、资源所有权、扩展示例和验证边界见 [0.5.0 说明](docs/RESULTS_HTTP_CLIENT.md)。
 
 ## 上下文、日志与缓存
 
@@ -210,7 +232,11 @@ xat/
   log.py            项目日志与控制台配置
   cache.py          memoize 方法缓存
   json_view.py      JSON 访问视图
-  cli.py            命令行发现与执行
+  cli.py            命令行参数与退出码
+  runner.py         Python/CLI 共用执行入口
+  result.py         语义状态与可序列化结果
+  _discovery.py     用例发现与模块加载（内部）
+  _result.py        unittest 结果收集器（内部）
   _parallel.py      并发文件调度与结果汇总（内部）
   _worker.py        独立文件执行入口（内部）
 demo/
@@ -236,7 +262,7 @@ python -m unittest discover -s tests -v
 ```
 
 回归使用本地 HTTP 服务，无需访问公司或外部业务环境。执行环境与结果见
-[当前实现与验证记录](docs/RUNNER.md#验证记录)；没有声称已通过远端 CI。
+[当前实现与验证记录](docs/RESULTS_HTTP_CLIENT.md#6-验证记录)；没有声称已通过远端 CI。
 
 许可沿用仓库现有的 [专有评估许可](LICENSE)。项目计划通用化后开源，但当前许可尚未切换；
 对外开源发布前需要由维护者选定许可证并更新声明。

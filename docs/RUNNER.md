@@ -62,7 +62,7 @@ python -m xat demo -c 4 -v
 
 串行输出保持原样。并发时每个子进程的 stdout、stderr 和日志写入临时文件，完成后由父进程整块输出到 stderr，
 以绝对文件路径作为标题；按完成顺序展示，不等待最早提交的文件。运行中的文件不会实时输出日志。
-临时日志和结果在运行结束时清理，不作为持久化报告。
+临时日志和 worker 结果在运行结束时清理；0.5.0 可用 `--json-report` 另存完整结构化报告。
 颜色 auto 根据父进程终端判断，仍遵循 NO_COLOR 和 TERM=dumb；重定向时默认纯文本。
 
 末尾输出总文件数、墙钟耗时及以下计数：
@@ -121,3 +121,8 @@ setUpClass 失败时 tests 可以是 0 而 errors 为 1。崩溃文件没有完�
 
 没有新增运行时依赖，没有运行远端 CI。Windows/macOS、其他 Python 运行时和真实公司环境尚未实测；
 Python 3.11 语法解析不等于该版本的运行时验收。许可证保持不变。
+
+## 0.5.0 增量
+
+`--json-report result.json` 可保存统一的串行/并发结果。原退出码和默认文本输出保持不变。
+Python API、模型、计数、worker 校验与中断报告见 [结果与 HTTP 客户端](RESULTS_HTTP_CLIENT.md)。

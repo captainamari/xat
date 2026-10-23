@@ -117,3 +117,9 @@ JSON 字段名称、日志样式和旧脚本迁移见 [0.3.0 说明](NAMING_JSON
 并发脚本不要依赖其他文件先执行，也不要假定模块全局变量、缓存或 Session 跨文件共享。
 账号、订单等可修改业务资源应独立准备与清理；需要全套串行共享流程时继续使用默认 `-c 1`。
 命令迁移和完整结果说明见 [xatrun 使用说明](RUNNER.md)。
+
+## 可选的统一运行与 HTTP 扩展
+
+0.5.0 可使用 RunRequest/run 获取结构化结果，或用 --json-report 保存报告。
+现有 request 保持原生响应；需要集中准备请求或扩展业务响应时，显式使用 HttpClient。
+用法与 Session/流式响应的关闭职责见 [结果与 HTTP 客户端](RESULTS_HTTP_CLIENT.md)。

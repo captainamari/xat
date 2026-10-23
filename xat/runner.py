@@ -1,0 +1,123 @@
+"""Python 与 CLI 共用的本地执行入口。"""
+from dataclasses import dataclass
+import os
+from pathlib import Path
+import sys
+import time
+import unittest
+
+from xat._discovery import collect_files, discover
+from xat._result import StructuredResult
+from xat.log import configure_logging
+from xat.result import CaseStatus, ErrorInfo, RunResult, RunStatus
+
+
+@dataclass
+class RunRequest:
+    paths: list[str] | tuple[str, ...] | str | os.PathLike
+    concurrent: int = 1
+    pattern: str = "test*.py"
+    verbose: bool = False
+    log_level: str = "INFO"
+    log_style: str = "standard"
+    color: str = "auto"
+    json_report: str | os.PathLike | None = None
+
+
+def _execute_files(files, options, report=None, stream=None):
+    report = report if report is not None else RunResult(files=[str(f) for f in files])
+    stream = sys.stderr if stream is None else stream
+    started = time.perf_counter()
+    collector = None
+    try:
+        suite = collect_files(files)
+        report.counts["collected"] = suite.countTestCases()
+        if not report.counts["collected"]:
+            print("未发现测试用例", file=stream)
+            return report
+
+        def result_factory(*args, **kwargs):
+            nonlocal collector
+            collector = StructuredResult(*args, report=report, **kwargs)
+            return collector
+
+        unittest.TextTestRunner(stream=stream, verbosity=2 if options.verbose else 1,
+                                resultclass=result_factory).run(suite)
+    except KeyboardInterrupt:
+        report.status = RunStatus.INTERRUPTED
+        report.complete = False
+        report.issues.append(ErrorInfo("interrupted", "运行已中断", CaseStatus.INTERRUPTED, scope="run"))
+        print("运行已中断", file=stream)
+    finally:
+        if collector is not None:
+            collector.update_counts()
+        report.duration = time.perf_counter() - started
+        report.refresh_status()
+    return report
+
+
+def run(options, *, stream=None):
+    """执行并返回 RunResult。请求错误也有结果；不调用 sys.exit。"""
+    if not isinstance(options, RunRequest):
+        raise TypeError("run 需要 RunRequest")
+    stream = sys.stderr if stream is None else stream
+    report = RunResult()
+    started = time.perf_counter()
+    report_allowed = options.json_report is not None
+    try:
+        try:
+            if report_allowed:
+                try:
+                    report_path = Path(options.json_report).resolve()
+                except (TypeError, ValueError, OSError):
+                    report_allowed = False
+                    raise ValueError("无效的 JSON 报告路径") from None
+                if report_path.suffix == ".py":
+                    report_allowed = False
+                    raise ValueError("JSON 报告不能覆盖 Python 源码")
+            if type(options.concurrent) is not int or options.concurrent < 1:
+                raise ValueError("并发数必须是正整数")
+            if not isinstance(options.pattern, str) or not options.paths:
+                raise ValueError("需要非空输入路径和字符串发现模式")
+            if options.log_level not in ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"):
+                raise ValueError("无效的日志级别")
+            if options.log_style not in ("standard", "simple") or options.color not in ("auto", "always", "never"):
+                raise ValueError("无效的日志样式或颜色")
+            files = discover(options.paths, options.pattern)
+            report.files = [str(f) for f in files]
+            if options.json_report is not None and Path(options.json_report).resolve() in files:
+                # 不允许报告覆盖将被执行的测试源码。
+                report_allowed = False
+                raise ValueError("JSON 报告路径不能是输入测试文件")
+        except (ValueError, TypeError, OSError, ImportError) as exc:
+            report.status = RunStatus.INVALID_INPUT
+            report.issues.append(ErrorInfo("invalid_input", str(exc), scope="run"))
+            print(str(exc), file=stream)
+        else:
+            configure_logging(options.log_level, style=options.log_style, color=options.color)
+            if options.concurrent > 1 and files:
+                from xat._parallel import run_parallel
+                report = run_parallel(files, options, report=report, stream=stream)
+            else:
+                report = _execute_files(files, options, report=report, stream=stream)
+    except KeyboardInterrupt:
+        report.status = RunStatus.INTERRUPTED
+        report.complete = False
+        report.issues.append(ErrorInfo("interrupted", "运行已中断", CaseStatus.INTERRUPTED, scope="run"))
+        print("运行已中断", file=stream)
+    except Exception as exc:
+        import traceback
+        report.complete = False
+        report.issues.append(ErrorInfo("runner_error", str(exc),
+                                      exception_type=type(exc).__name__, traceback=traceback.format_exc(), scope="run"))
+        print(f"运行器异常：{exc}", file=stream)
+    report.duration = time.perf_counter() - started
+    report.refresh_status()
+    if report_allowed:
+        try:
+            report.write_json(options.json_report)
+        except (OSError, ValueError, TypeError) as exc:
+            report.issues.append(ErrorInfo("report_write_error", str(exc), scope="run"))
+            report.refresh_status()
+            print(f"无法写入 JSON 报告：{exc}", file=stream)
+    return report
