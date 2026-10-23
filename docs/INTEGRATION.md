@@ -28,7 +28,7 @@ user = body["data"]
 ## 2. 生命周期函数
 
 每个 `test_*` 方法独立执行：`setup(context)` → `test_*()` → `teardown(context)` → 已登记的 cleanup。
-`self.context` 是该测试实例独有的字典。原生 `setUp()/tearDown()` 同样可用；任选一种风格，避免混用。
+`self.context` 是该测试实例独有的 XCaseContext 字典，支持 get_global 读取环境变量。原生 `setUp()/tearDown()` 同样可用；任选一种风格，避免混用。
 不要覆盖 `run()`，它是 unittest 的执行入口。
 
 - setup 成功后，测试通过、失败或抛异常都会执行 teardown。
@@ -76,7 +76,7 @@ def test_profile(self):
 一个文件组织相关业务规则，一个测试方法表达一个可独立执行的场景。
 例如 `demo/test_rules.py` 将必填和类型校验放在 RequiredAndTypeTests，将单笔限购规则放在 OrderLimitTests。
 示例接口规定 qty 为正整数，单笔最多 5 件；4、5、6 分别演示小于、等于、大于上限。
-`demo/test1.py` 覆盖 0，`demo/test.py` 覆盖正常创建、查询及清理，共 9 个场景。
+`demo/test1.py` 覆盖 0，`demo/test.py` 覆盖正常创建、查询及清理，再加 `demo/test_support.py` 的日志与缓存场景，共 10 个场景。
 这是演示业务的规则，不是 xat 对请求字段或业务限额的规定。
 
 `demo/helpers.py` 展示普通 Python 请求函数和业务基类复用；它们不属于框架内核。
@@ -92,7 +92,7 @@ xat run demo/test_rules.py -v
 python -m unittest discover -s demo -t . -v
 ```
 
-前两条分别运行 9 个和 7 个场景。最后一条用原生 unittest 验证标准包导入，`-t .` 指定仓库根目录。
+前两条分别运行 10 个和 7 个场景。最后一条用原生 unittest 验证标准包导入，`-t .` 指定仓库根目录。
 共享业务包需要唯一的包名；若不同路径的同名包与已导入模块冲突，CLI 会报错，避免运行错文件。
 
 ## 5. 框架与业务的职责
@@ -106,3 +106,5 @@ python -m unittest discover -s demo -t . -v
 
 用例基类与运行器不要求使用 api_call；有其他协议需求的项目可以在测试方法里调用自己的 SDK。
 当前不增加多协议适配体系，也不依赖管理平台、账号池或远程执行服务。
+
+用例描述、上下文注入、项目日志和方法缓存的详细说明见 [用例、日志与缓存](CASE_LOG_CACHE.md)。

@@ -3,13 +3,15 @@
 xat 是一个轻量的 Python 接口业务测试框架，提供 HTTP 请求、测试用例生命周期和命令行批量执行能力。
 使用者通过 Python 编写业务场景，按自己的接口规范、认证方式和测试环境进行定制。
 
-当前 initial 版本先做好本地编写与批量回归的最小流程。HTTP/HTTPS 请求由 requests 发送，
+当前版本在 initial 基础上提供用例上下文、项目日志和可选的方法缓存，继续保持本地编写与批量回归的最小流程。HTTP/HTTPS 请求由 requests 发送，
 请求体、响应格式和业务成功条件由用例决定；用例基类与运行器本身不绑定通信协议。
 
 ```text
 xat/
   apicall.py       api_call：通用 HTTP 请求
-  case.py          XBaseCase：unittest 基类与每用例 context
+  case.py          XBaseCase：unittest 基类、用例描述与独立上下文
+  log.py           项目日志与控制台配置
+  util/decorator.py  memoize / memorize：方法缓存
   cmd/xatrun.py    xat run：发现并执行测试
 demo/
   server.py       本地示例订单服务
@@ -17,6 +19,7 @@ demo/
   test1.py        业务错误响应断言
   test_rules.py   必填、类型及单笔限购边界
   helpers.py      业务项目自己的公共请求函数和基类
+  test_support.py 上下文、日志、模板缓存与实际 HTTP 请求
 tests/            框架回归测试
 ```
 
@@ -54,7 +57,7 @@ python -m xat run demo -v
 `XAT_DEMO_URL=http://127.0.0.1:8090`（PowerShell：`$env:XAT_DEMO_URL="http://127.0.0.1:8090"`）。
 这是示例使用的环境变量，框架不规定业务配置系统。
 
-预期：9 个测试通过。访问 `http://127.0.0.1:8080/orders` 得到 `[]`，说明资源已删除。
+预期：10 个测试通过。访问 `http://127.0.0.1:8080/orders` 得到 `[]`，说明资源已删除。
 也可执行 `python demo/test.py` 或 `python -m unittest discover -s demo -t . -v`。
 
 验证失败路径：停止终端 A 的服务，用 `python -m demo.server --wrong-total` 重启，
@@ -63,7 +66,7 @@ python -m xat run demo -v
 
 ## 编写自己的测试
 
-从 `demo/test.py` 复制开始。核心 API 只有：
+从 `demo/test.py` 复制开始。基本写法如下：
 
 ```python
 from xat import XBaseCase, api_call
@@ -92,7 +95,7 @@ class UserTests(XBaseCase):
 ## 命令行与结果
 
 ```text
-xat run <目录或.py文件> [-v] [-p test*.py]
+xat run <目录或.py文件> [-v] [-p test*.py] [--log-level INFO]
 ```
 
 - 目录入口递归查找 `test*.py`，普通嵌套目录不要求 `__init__.py`；`-p` 可更改文件名模式。
@@ -117,6 +120,31 @@ xat run <目录或.py文件> [-v] [-p test*.py]
 
 结果使用标准 unittest 文本输出。
 
+## 上下文、日志与缓存
+
+`self.context` 保留字典操作，并提供 `get_global(name, default=None)`：环境变量优先，其次当前上下文，最后默认值。
+`self.log` 带当前测试方法标识；类的 `name`、`desc` 可补充业务描述。
+
+```python
+from xat import configure_logging, get_logger, memoize
+
+# xat run 自动配置 INFO 日志；普通 Python 程序按需显式配置。
+configure_logging("INFO")
+log = get_logger("orders")
+log.info("开始处理订单 %s", "A-1")
+
+@memoize(maxsize=128)  # memorize 是相同装饰器的另一种拼写
+def request_template(sku):
+    return {"sku": sku, "qty": 1}
+
+body = request_template("A-1")
+body["qty"] = 2  # 修改副本，不影响下次返回的模板
+request_template.cache_clear()
+```
+
+完整用法见 [用例、日志与缓存](docs/CASE_LOG_CACHE.md)，可执行场景见 `demo/test_support.py`。
+查看业务 DEBUG 日志：`xat run demo/test_support.py -v --log-level DEBUG`。
+
 ## 回归验证
 
 ```bash
@@ -124,7 +152,7 @@ python -m unittest discover -s tests -v
 ```
 
 回归使用本地 HTTP 服务，无需访问公司或外部业务环境。执行环境与结果见
-[实现与验证记录](docs/MINIMAL_IMPLEMENTATION.md)；没有声称已通过远端 CI。
+[当前实现与验证记录](docs/CASE_LOG_CACHE.md#验证记录)；没有声称已通过远端 CI。
 
 许可沿用仓库现有的 [专有评估许可](LICENSE)。项目计划通用化后开源，但当前许可尚未切换；
 对外开源发布前需要由维护者选定许可证并更新声明。

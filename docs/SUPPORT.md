@@ -9,7 +9,9 @@
 | 用例 | CLI 仅收集当前模块定义的 XBaseCase 子类（含间接继承）；支持 setup/teardown 及原生 setUp/tearDown |
 | 执行 | 单进程串行；目录递归发现或单文件精确加载；同次按规范化绝对路径去重 |
 | 判定 | 使用 unittest 原生结果，保留跳过、subTest、预期失败和清理错误语义 |
-| 输出 | 终端用例结果、断言信息、traceback；不额外抓取请求体、响应体或凭证 |
+| 输出 | unittest 结果、断言、traceback；xat 日志默认 INFO，可用 --log-level 调整；请求体/响应体由业务显式记录 |
+| 上下文 | 每方法独立 XCaseContext；get_global 按环境变量、上下文、默认值读取 |
+| 方法缓存 | 显式 memoize / memorize；同步函数、有界内存缓存、完整可哈希参数、返回深拷贝，可手动清空 |
 | 清理 | 普通失败仍执行 tearDown；setup 失败执行已登记的 addCleanup，强杀无保证 |
 | 会话 | 默认无框架共享 Session；需要 cookie 或连接复用时显式传入并关闭 Session |
 | 许可 | 沿用仓库 LICENSE 中的专有评估许可 |
@@ -31,3 +33,6 @@ expectedFailure 不计入失败，unexpectedSuccess 判为失败。没有用例�
 包和模块的 setUpModule/tearDownModule、setUpClass/tearDownClass、test_* 生命周期仍由 unittest 执行。
 
 当前许可证保持专有评估许可；对外开源发布前需由维护者明确许可证，不能将当前版本宣称为已采用开源许可。
+
+日志不会在 import xat 时重配 root logger。直接作为 Python 库使用时，由应用调用 configure_logging 或配置自己的 logging handler。
+缓存不会自动应用于 api_call，不提供 TTL、分布式缓存或异步函数缓存。详细约定见 [用例、日志与缓存](CASE_LOG_CACHE.md)。

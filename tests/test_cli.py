@@ -153,7 +153,7 @@ class CliTests(unittest.TestCase):
                                        cwd=self.folder, env=env, capture_output=True,
                                        text=True, encoding="utf-8", timeout=20)
                     self.assertEqual(p.returncode, code, p.stderr)
-                    self.assertIn("Ran 9 tests", p.stderr)
+                    self.assertIn("Ran 10 tests", p.stderr)
                     self.assertEqual(server.orders, {})
                     if wrong_total:
                         self.assertIn("100 != 200", p.stderr)
