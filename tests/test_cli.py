@@ -42,8 +42,8 @@ class CliTests(unittest.TestCase):
                 def test_value(self): self.assertEqual(VALUE, 42)
         """)
         self.write("business/test_two.py", """
-            import unittest
-            class Other(unittest.TestCase):
+            from xat import XBaseCase
+            class Other(XBaseCase):
                 def test_other(self): pass
         """)
         for path, count in [(file, 1), (file.parent, 2)]:
@@ -131,8 +131,8 @@ class CliTests(unittest.TestCase):
 
     def test_custom_discovery_pattern(self):
         self.write("check_order.py", """
-            import unittest
-            class Case(unittest.TestCase):
+            from xat import XBaseCase
+            class Case(XBaseCase):
                 def test_business(self): pass
         """)
         p = self.run_cli(self.folder, "-p", "check*.py")
@@ -153,7 +153,7 @@ class CliTests(unittest.TestCase):
                                        cwd=self.folder, env=env, capture_output=True,
                                        text=True, encoding="utf-8", timeout=20)
                     self.assertEqual(p.returncode, code, p.stderr)
-                    self.assertIn("Ran 2 tests", p.stderr)
+                    self.assertIn("Ran 9 tests", p.stderr)
                     self.assertEqual(server.orders, {})
                     if wrong_total:
                         self.assertIn("100 != 200", p.stderr)

@@ -6,8 +6,8 @@
 | --- | --- |
 | Python | 声明最低 3.11；已执行的版本和环境见实现记录，其他环境未宣称验证 |
 | HTTP | 使用 requests；请求体和响应体保持业务自己的格式 |
-| 用例 | unittest.TestCase 的子类；支持 setup/teardown 便利方法及原生 setUp/tearDown |
-| 执行 | 单进程串行；一个命令运行一个目录或 Python 文件 |
+| 用例 | CLI 仅收集当前模块定义的 XBaseCase 子类（含间接继承）；支持 setup/teardown 及原生 setUp/tearDown |
+| 执行 | 单进程串行；目录递归发现或单文件精确加载；同次按规范化绝对路径去重 |
 | 判定 | 使用 unittest 原生结果，保留跳过、subTest、预期失败和清理错误语义 |
 | 输出 | 终端用例结果、断言信息、traceback；不额外抓取请求体、响应体或凭证 |
 | 清理 | 普通失败仍执行 tearDown；setup 失败执行已登记的 addCleanup，强杀无保证 |
@@ -26,3 +26,10 @@ expectedFailure 不计入失败，unexpectedSuccess 判为失败。没有用例�
 网络请求的代理、证书等行为遵循 requests；HTTP 超时可以在每次调用时覆盖。
 
 历史 `prototype/` 的 API、退出码、schema 和评审关闭状态不能直接套用到这个新实现。
+
+普通多层目录无需声明包。使用相对导入的业务代码应采用标准 Python 包结构。
+原生 unittest.TestCase 类不属于 xat CLI 的收集范围，仍可用原生 unittest 命令执行。
+目录扫描支持文件及目录符号链接，按实际路径去重并避免目录循环；去重状态只在本次扫描有效。
+包和模块的 setUpModule/tearDownModule、setUpClass/tearDownClass、test_* 生命周期仍由 unittest 执行。
+
+当前许可证保持专有评估许可；对外开源发布前需由维护者明确许可证，不能将当前版本宣称为已采用开源许可。

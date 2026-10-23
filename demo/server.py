@@ -28,6 +28,8 @@ def make_server(port=8080, wrong_total=False):
                 qty = body.get("qty")
                 if type(qty) is not int or qty <= 0:
                     raise ValueError("qty must be a positive integer")
+                if qty > 5:
+                    raise ValueError("qty must not exceed 5 per order")
             except (ValueError, TypeError) as exc:
                 return self.reply(400, {"error": str(exc)})
             order = {"id": uuid.uuid4().hex, "sku": body.get("sku", "A-1"),
