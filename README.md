@@ -6,28 +6,35 @@ xat 是一个轻量的 Python 接口业务测试框架，提供 HTTP 请求、�
 当前版本在 initial 基础上提供用例上下文、项目日志和可选的方法缓存，继续保持本地编写与批量回归的最小流程。HTTP/HTTPS 请求由 requests 发送，
 请求体、响应格式和业务成功条件由用例决定；用例基类与运行器本身不绑定通信协议。
 
-```text
-xat/
-  apicall.py       api_call：通用 HTTP 请求
-  case.py          XBaseCase：unittest 基类、用例描述与独立上下文
-  log.py           项目日志与控制台配置
-  util/decorator.py  memoize / memorize：方法缓存
-  cmd/xatrun.py    xat run：发现并执行测试
-demo/
-  server.py       本地示例订单服务
-  test.py         创建 → 查询 → 断言 → 清理
-  test1.py        业务错误响应断言
-  test_rules.py   必填、类型及单笔限购边界
-  helpers.py      业务项目自己的公共请求函数和基类
-  test_support.py 上下文、日志、模板缓存与实际 HTTP 请求
-tests/            框架回归测试
-```
+适合这样的工作方式：为接口的正常流程、入参必填/类型/边界和业务规则分别编写测试，
+批量执行后查看每个场景的结果，用于开发自测和后续回归。
 
-安装及运行从**仓库根目录**开始。需要 Python 3.11+。
+## 功能介绍
 
-## 安装
+| 能力 | 当前提供的功能 |
+| --- | --- |
+| HTTP 请求 | `api_call` 支持 HTTP/HTTPS、查询参数、JSON、表单、请求头和显式 Session；返回原生响应，业务结构由使用者定义 |
+| 批量执行 | `xat run` 递归发现 `test*.py` 中的 `XBaseCase` 子类，执行 `test_*` 方法；按解析后的绝对路径去重，也可只运行一个文件 |
+| 断言 | 继承 unittest 的 `assertEqual`、`assertIn`、`assertRaises` 等断言，可验证状态码、响应字段及业务规则 |
+| 用例骨架与清理 | `setup`、测试方法、`teardown` 组织单个场景；`addCleanup` 登记资源回收；每个方法有独立上下文 |
+| 日志 | DEBUG/INFO/WARNING/ERROR 等级过滤，用例标识或业务前缀、调用文件/行号和异常堆栈；CLI 可指定日志级别 |
+| 上下文与配置读取 | `self.context` 存放当前场景的数据；`get_global` 按环境变量、上下文、默认值的顺序读取 |
+| 方法缓存 | 显式使用 `memoize` / `memorize`，有界缓存、返回副本、可清空；适合稳定模板等数据，HTTP 请求不自动缓存 |
+| 执行结果 | unittest 文本结果、失败详情和进程退出码，可供本地脚本或流水线调用 |
+
+“用例脚手架”目前指可继承的基类和可复制的示例，尚未提供自动生成项目或文件的命令。
+日志目前支持级别和来源区分，尚未提供独立的业务步骤报告、HTTP 链路追踪或按层分文件输出。
+结果目前为文本输出，未提供通过率百分比或 HTML 报告。
+
+## 快速开始
+
+需要 Python 3.11+，并已具备该仓库的访问权限。以下操作从获取代码开始；已有本地仓库时进入仓库根目录即可。
+
+### 1. 获取代码并安装
 
 ```bash
+git clone https://github.com/captainamari/xat.git
+cd xat
 python -m venv .venv
 # Linux/macOS
 source .venv/bin/activate
@@ -35,7 +42,7 @@ source .venv/bin/activate
 python -m pip install -e .
 ```
 
-## 跑通最小流程
+### 2. 启动示例服务并批量运行
 
 终端 A，在仓库根目录、激活虚拟环境后启动本地服务：
 
@@ -57,16 +64,27 @@ python -m xat run demo -v
 `XAT_DEMO_URL=http://127.0.0.1:8090`（PowerShell：`$env:XAT_DEMO_URL="http://127.0.0.1:8090"`）。
 这是示例使用的环境变量，框架不规定业务配置系统。
 
-预期：10 个测试通过。访问 `http://127.0.0.1:8080/orders` 得到 `[]`，说明资源已删除。
+预期：10 个测试通过，终端结尾显示以下形式，进程退出码为 0：
+
+```text
+Ran 10 tests in ...s
+
+OK
+```
+
+访问 `http://127.0.0.1:8080/orders` 得到 `[]`，说明资源已删除。
 也可执行 `python demo/test.py` 或 `python -m unittest discover -s demo -t . -v`。
 
+### 3. 确认能检出业务错误
+
 验证失败路径：停止终端 A 的服务，用 `python -m demo.server --wrong-total` 重启，
-在终端 B 再运行 `xat run demo -v`。预期总价断言失败、进程退出 1，订单仍被 teardown 删除。
+在终端 B 再运行 `xat run demo -v`。预期总价断言失败、进程退出 1，订单仍通过 teardown 或已登记的 cleanup 删除。
 终端显示 unittest 的用例名称、具体断言和 traceback。
+验证后停止错误服务，再用 `python -m demo.server` 恢复正常服务。
 
 ## 编写自己的测试
 
-从 `demo/test.py` 复制开始。基本写法如下：
+从 `demo/test.py` 复制开始。下面是业务接入模板，保存为 `test_users.py`，将地址、路径和预期字段替换成自己的接口约定：
 
 ```python
 from xat import XBaseCase, api_call
@@ -89,7 +107,8 @@ class UserTests(XBaseCase):
             self.assertEqual(response.status_code, 204, response.text)
 ```
 
-上面是业务接入模板，路径、状态码、字段由你自己的接口决定。可运行样例在 `demo/`。
+完成替换并准备好业务测试服务后，执行 `xat run test_users.py -v`；把多个测试文件放入目录后，执行 `xat run <目录> -v`。
+无需修改即可运行的样例在 `demo/`。若前置条件会创建资源，可在创建后立即用 `self.addCleanup(...)` 登记清理，后续 setup 失败时仍会执行。
 更多写法见 [接入说明](docs/INTEGRATION.md)，边界见 [支持范围](docs/SUPPORT.md)。
 
 ## 命令行与结果
@@ -144,6 +163,30 @@ request_template.cache_clear()
 
 完整用法见 [用例、日志与缓存](docs/CASE_LOG_CACHE.md)，可执行场景见 `demo/test_support.py`。
 查看业务 DEBUG 日志：`xat run demo/test_support.py -v --log-level DEBUG`。
+
+## 项目结构与更多文档
+
+```text
+xat/
+  apicall.py         通用 HTTP 请求
+  case.py            用例基类、描述与独立上下文
+  log.py             项目日志与控制台配置
+  util/decorator.py  memoize / memorize 方法缓存
+  cmd/xatrun.py      命令行发现与执行
+demo/
+  server.py         本地示例订单服务
+  test.py           创建、查询、断言与清理
+  test1.py          业务错误响应断言
+  test_rules.py     必填、类型及单笔限购边界
+  helpers.py        业务公共请求函数和基类
+  test_support.py   上下文、日志和模板缓存
+tests/              框架回归测试
+docs/               接入说明与能力边界
+```
+
+- [接入自己的 HTTP 业务](docs/INTEGRATION.md)：认证、Session、资源清理和业务目录组织。
+- [用例、日志与缓存](docs/CASE_LOG_CACHE.md)：详细 API、使用约束和实现取舍。
+- [支持范围](docs/SUPPORT.md)：当前能力及尚未提供的功能。
 
 ## 回归验证
 
