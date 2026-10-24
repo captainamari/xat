@@ -1,10 +1,11 @@
 """只收集 unittest 执行事实；不推断 HTTP 或业务报文是否成功。"""
 import sys
 import time
+import traceback
 import unittest
 
 from xat.result import CaseResult, CaseRunState, ErrorInfo
-from xat._console import case_context, case_start, case_end
+from xat._console import case_context, case_start, case_end, event, issue_detail
 
 
 class StructuredResult(unittest.TextTestResult):
@@ -16,6 +17,9 @@ class StructuredResult(unittest.TextTestResult):
         self.report = report
         self._active = self._case = None
         self._started = 0.0
+        self._phase = None
+        self.defer_end = False
+        self.case_timeout = 300
 
     def startTest(self, test):
         super().startTest(test)
@@ -28,8 +32,10 @@ class StructuredResult(unittest.TextTestResult):
                 self._case.case_run_id = test._xat_run_id
             self.report.cases.append(self._case)
             self._context_token = case_context.set((self._case.case_id, self._case.case_run_id))
+            test._xat_result = self
+            self._phase = None
             self._publish("start")
-            case_start(self.stream, self._case, test.shortDescription() if self._verbose else None)
+            case_start(self.stream, self._case, test.shortDescription(), self.case_timeout)
 
     def stopTest(self, test):
         try:
@@ -39,8 +45,10 @@ class StructuredResult(unittest.TextTestResult):
                     self._case.execution = "interrupted"
                 self._case.duration = time.perf_counter() - self._started
                 self._publish("stop")
-                case_end(self.stream, self._case)
+                if not self.defer_end and self._case.duration <= self.case_timeout:
+                    case_end(self.stream, self._case)
         finally:
+            test._xat_result = None
             if self._context_token is not None:
                 case_context.reset(self._context_token)
                 self._context_token = None
@@ -64,7 +72,7 @@ class StructuredResult(unittest.TextTestResult):
             code = "fixture_error"
         info = ErrorInfo(code, str(err[1]) if err else message, state,
                          f"{err[0].__module__}.{err[0].__qualname__}" if err else "",
-                         self._exc_info_to_string(err, test) if err else "",
+                         "".join(traceback.format_exception(*err)) if err else "",
                          test.id(), scope, source, event)
         if is_case:
             self._case.issues.append(info)
@@ -81,6 +89,8 @@ class StructuredResult(unittest.TextTestResult):
         else:
             self.report.issues.append(info)
         self._publish("event")
+        issue_detail(self.stream, info, case=self._case if is_case else None,
+                     phase=("TEST" if event in ("expected_failure", "unexpected_success") else self._phase) if is_case else None)
 
     def addSuccess(self, test):
         super().addSuccess(test)
@@ -121,6 +131,22 @@ class StructuredResult(unittest.TextTestResult):
             failure = issubclass(err[0], test.failureException)
             self._event(subtest, CaseRunState.ASSERT_ERROR if failure else self._error_state(err),
                         "assertion_failed" if failure else "script_error", "failure" if failure else "error", err=err)
+
+    def phase_start(self, phase):
+        self._phase = phase
+        event(self.stream, f'[{phase}] 开始 | run_id={self._case.case_run_id}')
+
+    def phase_end(self, phase, outcome):
+        event(self.stream, f'[{phase}] {outcome} | run_id={self._case.case_run_id}')
+
+    def _exc_info_to_string(self, err, test):
+        # unittest 默认实现会原地裁剪 traceback；在父类记录 failure/error 前
+        # 就使用完整格式化，避免阶段包装导致业务帧被一起删掉。
+        return ''.join(traceback.format_exception(*err))
+
+    def printErrors(self):
+        # _event 已在所属方法/fixture 内打印全部详情，禁止 suite 收尾重复输出。
+        pass
 
     def _publish(self, phase):
         if getattr(self, "progress", None) is not None:

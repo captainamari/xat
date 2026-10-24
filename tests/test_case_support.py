@@ -45,7 +45,7 @@ class CaseSupportTests(unittest.TestCase):
         self.assertEqual(plain.shortDescription(), Case.desc)
         self.assertEqual(Case("test_documented").shortDescription(), "具体场景说明。")
         self.assertEqual(plain.id(), Case.class_id() + ".test_plain")
-        self.assertEqual(plain.log.extra["prefix"], plain.id())
+        self.assertEqual(plain.log.extra["prefix"], "case")
         Case.desc = ""
         self.assertEqual(plain.shortDescription(), Case.name)
 

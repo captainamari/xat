@@ -26,9 +26,12 @@ class ParallelTests(unittest.TestCase):
     def run_cli(self, *args):
         env = dict(os.environ, PYTHONIOENCODING="utf-8")
         env.pop("PYTHONPATH", None)
-        return subprocess.run([sys.executable, "-m", "xat", *map(str, args), "--parallel-scope", "file"],
+        proc = subprocess.run([sys.executable, "-m", "xat", *map(str, args), "--parallel-scope", "file", "--json-report", str(self.folder/"cli-result.json")],
                               cwd=self.folder, env=env, capture_output=True,
                               text=True, encoding="utf-8", timeout=25)
+
+        proc.report = json.loads((self.folder/"cli-result.json").read_text()) if (self.folder/"cli-result.json").exists() else None
+        return proc
 
     def test_files_overlap_limit_is_respected_and_fixtures_run_once(self):
         for n in range(3):
@@ -63,7 +66,9 @@ class ParallelTests(unittest.TestCase):
             ''')
         result = self.run_cli(".", "-c", 2, "-v")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("tests=6 failures=0 errors=0", result.stderr)
+        self.assertEqual(result.report["counts"]["tests"], 6)
+        self.assertEqual(result.report["counts"]["failures"], 0)
+        self.assertEqual(result.report["counts"]["errors"], 0)
         events = []
         pids = set()
         for n in range(3):
@@ -91,7 +96,7 @@ class ParallelTests(unittest.TestCase):
         ''')
         p = self.run_cli(file, "-c", 8)
         self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertIn("tests=2", p.stderr)
+        self.assertEqual(p.report["counts"]["tests"], 2)
 
     def test_each_file_has_fresh_import_state(self):
         self.write("business/__init__.py", "")
@@ -107,7 +112,9 @@ class ParallelTests(unittest.TestCase):
             ''')
         p = self.run_cli("business", "-c", 2)
         self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertIn("tests=3 failures=0 errors=0", p.stderr)
+        self.assertEqual(p.report["counts"]["tests"], 3)
+        self.assertEqual(p.report["counts"]["failures"], 0)
+        self.assertEqual(p.report["counts"]["errors"], 0)
 
     def test_multiple_inputs_and_links_are_deduplicated_in_both_modes(self):
         file = self.write("cases/nested/test_once.py", '''
@@ -147,7 +154,9 @@ class ParallelTests(unittest.TestCase):
         self.assertIn(str(bad), p.stderr)
         self.assertIn("BROKEN_IMPORT", p.stderr)
         self.assertIn("test_good", p.stderr)
-        self.assertIn("tests=1 failures=0 errors=1", p.stderr)
+        self.assertEqual(p.report["counts"]["tests"], 1)
+        self.assertEqual(p.report["counts"]["failures"], 0)
+        self.assertEqual(p.report["counts"]["errors"], 1)
 
     def test_custom_pattern_and_explicit_nonmatching_file(self):
         file = self.write("check_order.py", '''
@@ -159,7 +168,7 @@ class ParallelTests(unittest.TestCase):
         for paths in ((".", "-p", "check*.py"), (file,)):
             p = self.run_cli(*paths, "-c", 2)
             self.assertEqual(p.returncode, 0, p.stderr)
-            self.assertIn("tests=1", p.stderr)
+            self.assertEqual(p.report["counts"]["tests"], 1)
             self.assertNotIn("WRONG_PATTERN", p.stderr)
 
     def test_only_skips_and_expected_failures_are_successful(self):
@@ -173,7 +182,11 @@ class ParallelTests(unittest.TestCase):
         ''')
         p = self.run_cli(".", "-c", 2)
         self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertIn("tests=2 failures=0 errors=0 skipped=1 expected_failures=1", p.stderr)
+        self.assertEqual(p.report["counts"]["tests"], 2)
+        self.assertEqual(p.report["counts"]["failures"], 0)
+        self.assertEqual(p.report["counts"]["errors"], 0)
+        self.assertEqual(p.report["counts"]["skipped"], 1)
+        self.assertEqual(p.report["counts"]["expected_failures"], 1)
 
     def test_partial_setup_failure_still_releases_registered_resources(self):
         self.write("test_setup.py", '''
@@ -214,7 +227,13 @@ class ParallelTests(unittest.TestCase):
         ''')
         p = self.run_cli(".", "-c", 2, "-v")
         self.assertEqual(p.returncode, 1, p.stderr)
-        self.assertIn("tests=8 failures=3 errors=1 skipped=3 expected_failures=1 unexpected_successes=1 worker_errors=0", p.stderr)
+        self.assertEqual(p.report["counts"]["tests"], 8)
+        self.assertEqual(p.report["counts"]["failures"], 3)
+        self.assertEqual(p.report["counts"]["errors"], 1)
+        self.assertEqual(p.report["counts"]["skipped"], 3)
+        self.assertEqual(p.report["counts"]["expected_failures"], 1)
+        self.assertEqual(p.report["counts"]["unexpected_successes"], 1)
+        self.assertEqual(p.report["counts"]["worker_errors"], 0)
         for text in ("BUSINESS_FAIL", "SCRIPT_ERROR", "CLEANUP_FAIL", "PRIMARY_FAIL"):
             self.assertIn(text, p.stderr)
 
@@ -231,8 +250,9 @@ class ParallelTests(unittest.TestCase):
             ''')
             p = self.run_cli(".", "-c", 2)
             self.assertEqual(p.returncode, status, p.stderr)
-            self.assertIn("tests=0", p.stderr)
-            self.assertIn(summary, p.stderr)
+            self.assertEqual(p.report["counts"]["tests"], 0)
+            key, value = summary.split("=")
+            self.assertEqual(p.report["counts"][key], int(value))
 
     def test_process_crash_is_failure_and_other_tasks_finish(self):
         self.write("test_crash.py", "import os\nos._exit(7)")
@@ -245,7 +265,7 @@ class ParallelTests(unittest.TestCase):
         p = self.run_cli(".", "-c", 2)
         self.assertEqual(p.returncode, 1, p.stderr)
         self.assertIn("退出码 7", p.stderr)
-        self.assertIn("worker_errors=1", p.stderr)
+        self.assertEqual(p.report["counts"]["worker_errors"], 1)
         self.assertTrue((self.folder/"FINISHED").exists())
 
     def test_empty_and_plain_unittest_files_have_no_cases_exit(self):
@@ -271,7 +291,7 @@ class ParallelTests(unittest.TestCase):
             p = self.run_cli(".", "-c", 2, "--log-level", "DEBUG", "--log-style", "simple", "--color", color)
             self.assertEqual(p.returncode, 0, p.stderr)
             self.assertEqual("\033[" in p.stderr, color == "always")
-            chunks = p.stderr.split("\n=== ")[1:-1]
+            chunks = p.stderr.split("[运行汇总]")[0].split("\n=== ")[1:]
             self.assertEqual(len(chunks), 2)
             for chunk in chunks:
                 n = 0 if "test_0.py ===" in chunk else 1

@@ -18,7 +18,7 @@
 | 会话 | 默认无框架共享 Session；需要 cookie 或连接复用时显式传入并关闭 Session |
 | 许可 | 沿用仓库 LICENSE 中的专有评估许可 |
 
-所有用例都 skip 时沿用 unittest 的 `OK (skipped=N)` 和成功退出码；这不代表业务执行通过。
+所有用例都 skip 时保留成功退出码，在执行备注中展示，成功方法数为 0；这不代表业务执行通过。
 expectedFailure 不计入失败，unexpectedSuccess 判为失败。没有用例则退出 3。
 如流水线要求禁止 skip，请在业务侧制定策略，本版不增加第二套门禁配置。
 
@@ -47,3 +47,5 @@ expectedFailure 不计入失败，unexpectedSuccess 判为失败。没有用例�
 
 每方法默认 300 秒时限，可用 --case-timeout 调整；父进程监督并终止超时 worker，记录 TIMEOUT_ERROR。网络/业务自身抛出的超时异常未处理时归 SCRIPT_ERROR。
 不提供数据驱动或自动重试；方法超时和 Ctrl+C 强制回收子进程，不保证外部业务资源清理。原 request 与可选 HttpClient 的响应/异常语义保持不变。
+
+最终报告只展示批次概览、成功/失败方法表、可选执行备注/运行事件索引及文件汇总。原始错误消息、完整 traceback 只在执行详情中打印，JSON v2 仍保留完整 issues。标准日志包含进程 ID，self.log 使用 case 前缀并关联方法/运行 ID。

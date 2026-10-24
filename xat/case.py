@@ -34,7 +34,37 @@ class BaseCase(unittest.TestCase):
         if context is not None and not isinstance(context, Mapping):
             raise TypeError("context 必须是映射或 None")
         self.context = CaseContext(deepcopy(dict(context)) if context is not None else {})
-        self.log = get_logger(self.id())
+        self.log = get_logger("case")
+
+    def _run_phase(self, phase, call, *args, **kwargs):
+        result = getattr(self, '_xat_result', None)
+        if result is None:
+            return call(*args, **kwargs)
+        result.phase_start(phase)
+        before = len(result._case.issues)
+        try:
+            value = call(*args, **kwargs)
+        except unittest.SkipTest:
+            result.phase_end(phase, '跳过')
+            raise
+        except BaseException:
+            result.phase_end(phase, '异常退出')
+            raise
+        else:
+            result.phase_end(phase, '结束（有执行备注或失败）' if len(result._case.issues) > before else '完成')
+            return value
+
+    def _callSetUp(self):
+        return self._run_phase('SETUP', super()._callSetUp)
+
+    def _callTestMethod(self, method):
+        return self._run_phase('TEST', super()._callTestMethod, method)
+
+    def _callTearDown(self):
+        return self._run_phase('TEARDOWN', super()._callTearDown)
+
+    def _callCleanup(self, function, /, *args, **kwargs):
+        return self._run_phase('CLEANUP', super()._callCleanup, function, *args, **kwargs)
 
     @classmethod
     def class_id(cls):

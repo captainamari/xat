@@ -1,5 +1,6 @@
 """隔离发现或执行一个文件/方法；不跨进程传递 TestCase 或 Session。"""
 import json
+import os
 from pathlib import Path
 import signal
 import sys
@@ -17,7 +18,8 @@ def main():
     signal.signal(signal.SIGINT, signal.SIG_IGN)
     configure_http_logging(http_log)
     configure_logging(level, style=style, color=color)
-    options = RunRequest(paths=[path], verbose=verbose == "1", http_log=http_log)
+    options = RunRequest(paths=[path], verbose=verbose == "1", http_log=http_log,
+                         case_timeout=float(os.environ.get("XAT_WORKER_CASE_TIMEOUT", "300")))
     if mode == "discover":
         suite = collect_files([Path(path)])
         errors = [test for test in suite if hasattr(test, "_xat_import_path")]

@@ -1,4 +1,5 @@
 """从真实子进程验证发现、失败退出码与本地业务闭环。"""
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -28,9 +29,12 @@ class CliTests(unittest.TestCase):
     def run_cli(self, path, *args):
         env = dict(os.environ, PYTHONIOENCODING="utf-8")
         env.pop("PYTHONPATH", None)
-        return subprocess.run([sys.executable, "-m", "xat", str(path), *args],
+        proc = subprocess.run([sys.executable, "-m", "xat", str(path), *args, "--json-report", str(self.folder/"cli-result.json")],
                               cwd=self.folder, env=env, capture_output=True,
                               text=True, encoding="utf-8", timeout=20)
+
+        proc.report = json.loads((self.folder/"cli-result.json").read_text()) if (self.folder/"cli-result.json").exists() else None
+        return proc
 
     def test_directory_and_single_file_with_relative_import(self):
         self.write("business/__init__.py", "")
@@ -50,7 +54,7 @@ class CliTests(unittest.TestCase):
             with self.subTest(path=path):
                 p = self.run_cli(path, "-v")
                 self.assertEqual(p.returncode, 0, p.stderr)
-                self.assertIn("Ran %d test" % count, p.stderr)
+                self.assertIn("方法结果：%d" % count, p.stderr)
 
     def test_assertion_failure_and_cleanup_failure_both_survive(self):
         file = self.write("test_case.py", """
@@ -95,12 +99,12 @@ class CliTests(unittest.TestCase):
         """)
         p = self.run_cli(file, "-v")
         self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertIn("skipped=2", p.stderr)
+        self.assertEqual(p.report["counts"]["skipped"], 2)
         self.assertIn("not configured", p.stderr)
 
     def test_expected_failure_and_unexpected_success(self):
-        for statement, code, message in [("self.fail('known')", 0, "expected failures=1"),
-                                          ("pass", 1, "unexpected successes=1")]:
+        for statement, code, message in [("self.fail('known')", 0, "expected_failure"),
+                                          ("pass", 1, "unexpected_success")]:
             with self.subTest(statement=statement):
                 file = self.write("test_case.py", """
                     import unittest
@@ -114,7 +118,7 @@ class CliTests(unittest.TestCase):
                 self.assertIn(message, p.stderr)
 
     def test_class_fixture_skip_and_failure(self):
-        for statement, code, message in [("raise unittest.SkipTest('no env')", 0, "skipped=1"),
+        for statement, code, message in [("raise unittest.SkipTest('no env')", 0, "no env"),
                                           ("raise RuntimeError('fixture broken')", 1, "fixture broken")]:
             with self.subTest(statement=statement):
                 file = self.write("test_case.py", """
@@ -137,7 +141,7 @@ class CliTests(unittest.TestCase):
         """)
         p = self.run_cli(self.folder, "-p", "check*.py")
         self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertIn("Ran 1 test", p.stderr)
+        self.assertIn("方法结果：1", p.stderr)
 
     def test_demo_passes_detects_a_defect_and_cleans_resources(self):
         for wrong_total, code, concurrent in [(False, 0, 1), (True, 1, 1),
@@ -155,7 +159,7 @@ class CliTests(unittest.TestCase):
                                        cwd=self.folder, env=env, capture_output=True,
                                        text=True, encoding="utf-8", timeout=20)
                     self.assertEqual(p.returncode, code, p.stderr)
-                    self.assertIn("Ran 10 tests" if concurrent == 1 else "tests=10", p.stderr)
+                    self.assertIn("方法结果：10", p.stderr)
                     self.assertEqual(server.orders, {})
                     if wrong_total:
                         self.assertIn("100 != 200", p.stderr)
