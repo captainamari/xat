@@ -44,7 +44,7 @@ class OrderTests(BaseCase):
 - `get_global(name, default=None)` 每次按环境变量 → 当前字典 → 默认值读取。空环境变量仍优先；环境变量是字符串，不隐式转成数字或布尔值。
 - `name`、`desc` 是可选类属性。`-v` 描述优先使用测试方法 docstring，其次 desc，再其次 name；不会更改测试方法 ID。
 - `class_id()` 返回模块与类的限定名称；`self.id()` 还包含具体方法名。
-- `self.log` 的前缀是当前测试方法 ID，准备、测试和清理阶段都可用。
+- `self.log` 的前缀是 `case`，准备、测试和清理阶段都可用；在 xatrun 执行上下文内自动附带完整方法 ID 和 run_id。原生 unittest 下没有 xatrun 运行 ID，不伪造关联字段。
 - `is_case_class(obj)` 只识别 BaseCase 的子类，允许间接继承，排除基类自身和实例。
 
 程序化构造用例时可注入上下文：
@@ -75,13 +75,13 @@ logger.warning("业务测试环境尚未准备完成")
 
 支持 debug/info/warning/error/critical/exception、标准 `%s` 参数和 extra 字段。
 直接传 JsonView 时先取原数据；传 dict/list/tuple 时，用 Python pprint 格式展示，保留中文与 Python 对象结构，不承诺 JSON 格式。
-输出包含业务前缀、时间、实际调用文件和行号、级别。exception 保留 traceback。
+输出包含业务前缀、时间、实际调用文件和行号、进程 ID、级别。exception 保留 traceback。
 
 ```bash
 xatrun demo -v --log-level DEBUG
 ```
 
-`--log-level` 控制业务日志；`-v` 控制 unittest 结果详细度，两者独立。默认 INFO。
+`--log-level` 控制业务日志；默认 INFO；执行边界、阶段和异常详情始终打印。`-v` 保留兼容，当前默认已显示场景说明。
 日志写到 stderr，重复调用 configure_logging 替换自有 handler，不重复打印；不关闭传入的 stream。
 自定义输出可调用 `configure_logging("DEBUG", stream=...)`，或按标准 logging 为 `logging.getLogger("xat")` 添加 handler。
 

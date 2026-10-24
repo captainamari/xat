@@ -19,6 +19,8 @@ print("成功", len(result.successful_cases), "失败", len(result.failed_cases)
 
 RunRequest 支持 paths/concurrent/parallel_scope/case_timeout/pattern/verbose/log_level/log_style/color/http_log/json_report。parallel_scope 默认 case，file 为兼容模式。run() 返回结果，不调用 sys.exit。case_timeout 默认为 300 秒。串行和并发均使用独立 worker；stream= 接收运行结果、汇总以及 worker 的 stdout/stderr，串行实时转发、并发按任务完成后输出。
 
+终端展示与 JSON 分离：成功/失败表不再重复 issues.message 或 traceback，表内短运行 ID 可区分本次各方法；JSON v2 继续保留完整 ID、错误和计数，未变更 schema。详细失败日志在对应执行阶段打印。
+
 ## 2. 五种用例结果
 
 直接采用附件 caserun.py 的 CaseRunState（IntEnum）：

@@ -5,12 +5,13 @@ import math
 from pathlib import Path
 import sys
 import time
+import traceback
 import unittest
 
 from xat._discovery import collect_files, discover
 from xat._result import StructuredResult
 from xat.log import configure_logging
-from xat._console import print_summary
+from xat._console import print_summary, issue_detail
 from xat._http_log import configure_http_logging
 from xat.result import CaseRunState, ErrorInfo, RunResult
 
@@ -61,10 +62,18 @@ def _execute_files(files, options, report=None, stream=None, *, case_id=None, su
             collector = StructuredResult(*args, report=report, **kwargs)
             collector.fixture_sources = fixture_sources
             collector.progress = progress
+            collector.case_timeout = options.case_timeout
+            collector.defer_end = progress is not None and progress.mode == "case"
             return collector
 
-        unittest.TextTestRunner(stream=stream, verbosity=2 if options.verbose else 1,
-                                resultclass=result_factory).run(suite)
+        # unittest 生命周期保持原样；suite 不再打印局部计数或重复错误。
+        collector = result_factory(unittest.runner._WritelnDecorator(stream), True,
+                                   2 if options.verbose else 1)
+        collector.startTestRun()
+        try:
+            suite(collector)
+        finally:
+            collector.stopTestRun()
     except KeyboardInterrupt:
         report.exit_code = 130
         report.complete = False
@@ -138,19 +147,19 @@ def run(options, *, stream=None):
         report.issues.append(ErrorInfo("interrupted", "运行已中断", CaseRunState.SYSTEM_ERROR, scope="run"))
         print("运行已中断", file=stream)
     except Exception as exc:
-        import traceback
         report.complete = False
         report.issues.append(ErrorInfo("runner_error", str(exc),
                                       exception_type=type(exc).__name__, traceback=traceback.format_exc(), scope="run"))
-        print(f"运行器异常：{exc}", file=stream)
+        issue_detail(stream, report.issues[-1])
     report.duration = time.perf_counter() - started
     report.refresh_result()
     if report_allowed:
         try:
             report.write_json(options.json_report)
         except (OSError, ValueError, TypeError) as exc:
-            report.issues.append(ErrorInfo("report_write_error", str(exc), scope="run"))
+            report.issues.append(ErrorInfo("report_write_error", str(exc), scope="run",
+                                          exception_type=type(exc).__name__, traceback=traceback.format_exc()))
             report.refresh_result()
-            print(f"无法写入 JSON 报告：{exc}", file=stream)
-    print_summary(report, stream)
+            issue_detail(stream, report.issues[-1])
+    print_summary(report, stream, options=options)
     return report

@@ -38,7 +38,7 @@ class DiscoveryTests(unittest.TestCase):
         self.write("business/nested/test_order.py", 'raise RuntimeError("UNSELECTED")')
         p = self.run_cli(file)
         self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertIn("Ran 1 test", p.stderr)
+        self.assertIn("方法结果：1", p.stderr)
         self.assertNotIn("UNSELECTED", p.stderr)
 
     def test_plain_nested_directories_and_same_names_are_distinct(self):
@@ -53,7 +53,7 @@ class DiscoveryTests(unittest.TestCase):
         self.write("b/test_notes.txt", 'raise RuntimeError("NOT_PYTHON")')
         p = self.run_cli(self.folder)
         self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertIn("Ran 4 tests", p.stderr)
+        self.assertIn("方法结果：4", p.stderr)
 
     def test_only_local_subclasses_and_test_methods_without_duplicate_aliases(self):
         self.write("business/__init__.py", "")
@@ -79,7 +79,7 @@ class DiscoveryTests(unittest.TestCase):
         """)
         p = self.run_cli(self.folder)
         self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertIn("Ran 3 tests", p.stderr)
+        self.assertIn("方法结果：3", p.stderr)
 
     def test_imported_test_class_is_not_executed_again(self):
         self.write("business/__init__.py", "")
@@ -96,7 +96,7 @@ class DiscoveryTests(unittest.TestCase):
         """)
         p = self.run_cli(self.folder)
         self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertIn("Ran 2 tests", p.stderr)
+        self.assertIn("方法结果：2", p.stderr)
 
     def test_symlink_dedup_cycle_and_fresh_cli_run(self):
         file = self.write("real/test_order.py", """
@@ -115,7 +115,7 @@ class DiscoveryTests(unittest.TestCase):
         for path in (".", self.folder.resolve()):
             p = self.run_cli(path)
             self.assertEqual(p.returncode, 0, p.stderr)
-            self.assertIn("Ran 1 test", p.stderr)
+            self.assertIn("方法结果：1", p.stderr)
         self.assertEqual((self.folder / "executions.txt").read_text(), "run\nrun\n")
 
     def test_import_error_keeps_path_and_other_tests(self):

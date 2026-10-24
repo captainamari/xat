@@ -22,10 +22,10 @@ def main(argv=None):
     parser.add_argument("--parallel-scope", choices=["case", "file"], default="case",
                         help="并发调度粒度：默认 case（方法），file 保留文件内串行与共享 fixture")
     parser.add_argument("-p", "--pattern", default="test*.py", help="目录发现模式，默认 test*.py")
-    parser.add_argument("-v", "--verbose", action="store_true", help="在用例边界中显示场景说明")
+    parser.add_argument("-v", "--verbose", action="store_true", help="兼容参数；当前默认已显示场景说明和执行阶段")
     parser.add_argument("--log-level", default="INFO",
                      choices=["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"],
-                     help="xat 日志级别，默认 INFO；-v 仅控制用例结果详细度")
+                     help="xat 日志级别，默认 INFO；执行边界和异常详情始终显示")
     parser.add_argument("--log-style", default="standard", choices=["standard", "simple"],
                      help="日志格式，默认 standard")
     parser.add_argument("--color", default="auto", choices=["auto", "always", "never"],

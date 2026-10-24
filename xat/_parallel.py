@@ -1,4 +1,5 @@
 """限制并发的独立 Python 子进程；默认一个 test_* 方法一个执行任务。"""
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import codecs
 import json
@@ -11,20 +12,23 @@ from tempfile import TemporaryDirectory
 import threading
 import time
 
+from xat._console import case_end, issue_detail, event
 from xat._deadline import read_progress, timeout_report, mark_timeout
-from xat.result import COUNTERS, CaseRunState, CaseResult, ErrorInfo, RunResult
+from xat.result import CaseRunState, CaseResult, ErrorInfo, RunResult
 
 
 def run_parallel(files, options, *, report, stream):
     started = time.perf_counter()
     level, style, color = options.log_level, options.log_style, options.color
     if color == "auto":
-        color = "always" if (sys.stderr.isatty() and "NO_COLOR" not in os.environ
+        color = "always" if (bool(getattr(stream, "isatty", lambda: False)()) and "NO_COLOR" not in os.environ
                              and os.environ.get("TERM") != "dumb") else "never"
-    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1",
+               XAT_WORKER_CASE_TIMEOUT=str(options.case_timeout))
     active, lock, stopped = set(), threading.Lock(), threading.Event()
     pending = {}
     sequence = 0
+    unscheduled = deque()
 
     def execute(path, report_path, output, mode, case_id):
         live = options.concurrent == 1 and mode != "discover"
@@ -95,7 +99,7 @@ def run_parallel(files, options, *, report, stream):
                 shutil.copyfileobj(log_stream, stream)
         stream.flush()
 
-    def worker_error(path, case_id, message, code="worker_error"):
+    def worker_error(path, case_id, message, code="worker_error", progress_path=None, mode="case"):
         report.complete = False
         issue = ErrorInfo(code, message, CaseRunState.SYSTEM_ERROR,
                           target=case_id, scope="worker", source_file=str(path))
@@ -103,10 +107,23 @@ def run_parallel(files, options, *, report, stream):
         if code == "worker_error": report.counts["worker_errors"] += 1
         if case_id:
             # 已发现但未返回结果的方法有明确身份，记录系统失败，不伪造通过。
-            report.cases.append(CaseResult(case_id, CaseRunState.SYSTEM_ERROR, str(path), execution="interrupted"))
+            case = CaseResult(case_id, CaseRunState.SYSTEM_ERROR, str(path), execution="interrupted")
+            if progress_path is not None:
+                try:
+                    snapshot = read_progress(progress_path, path, mode, case_id)
+                    if snapshot is not None:
+                        checkpoint = RunResult.from_dict(snapshot['report'])
+                        matching = [c for c in checkpoint.cases if c.case_id == case_id and c.source_file == str(path)]
+                        if matching: case.case_run_id = matching[0].case_run_id
+                        elif snapshot['active'] is not None: case.case_run_id = snapshot['active']['run_id']
+                except (OSError, ValueError, KeyError, TypeError):
+                    pass  # 损坏进度不能冒充可信的用例身份。
+            report.cases.append(case)
             report.counts["collected"] += 1
             report.counts["tests"] += 1
-        print(f'执行进程失败：{path} {case_id}：{message}', file=stream)
+        issue_detail(stream, issue, case=report.cases[-1] if case_id else None)
+        if case_id:
+            case_end(stream, report.cases[-1])
 
     with TemporaryDirectory(prefix="xatrun-") as temp:
         pool = ThreadPoolExecutor(max_workers=options.concurrent)
@@ -152,10 +169,19 @@ def run_parallel(files, options, *, report, stream):
                     del pending[future]
             else:
                 tasks = [(path, "file", "") for path in files]
-            # 保持发现路径/方法的稳定提交顺序，输出按完成顺序。
-            for path, mode, case_id in sorted(tasks, key=lambda task: (str(task[0]), task[2])):
-                submit(path, mode, case_id)
-            for future in as_completed(list(pending)):
+            # 每槽只提交一个任务；父进程打印结束后才补位，串行日志不跨用例穿插。
+            def execution_results():
+                unscheduled.extend(sorted(tasks, key=lambda task: (str(task[0]), task[2])))
+                for _ in range(options.concurrent):
+                    task = unscheduled.popleft() if unscheduled else None
+                    if task is None: break
+                    submit(*task)
+                while pending:
+                    yield next(as_completed(list(pending)))
+                    task = unscheduled.popleft() if unscheduled else None
+                    if task is not None: submit(*task)
+
+            for future in execution_results():
                 path, report_path, output, mode, case_id = pending[future]
                 try:
                     returncode, expired, progress = future.result()
@@ -163,8 +189,9 @@ def run_parallel(files, options, *, report, stream):
                     if expired is not None:
                         snapshot, elapsed = expired
                         child, case = timeout_report(snapshot, path, mode, case_id, options.case_timeout, elapsed)
-                        print(f'[CASE END] TIMEOUT_ERROR | {case.case_id} | {case.duration:.3f}s', file=stream)
-                        print(f'  run_id={case.case_run_id} | {case.issues[-1].message}；进程已终止，清理未保证完成', file=stream)
+                        issue_detail(stream, case.issues[-1], case=case, phase='TIMEOUT')
+                        event(stream, '超时进程已终止，teardown/cleanup 不保证完成')
+                        case_end(stream, case)
                         report.merge(child)
                         del pending[future]
                         continue
@@ -186,19 +213,24 @@ def run_parallel(files, options, *, report, stream):
                             elapsed = max(elapsed, progress['task_duration'])
                         if elapsed > options.case_timeout:
                             mark_timeout(child, case, options.case_timeout, elapsed)
-                            print(f'[CASE DEADLINE] TIMEOUT_ERROR | {case.case_id} | {case.issues[-1].message}', file=stream)
+                            issue_detail(stream, case.issues[-1], case=case, phase='CASE DEADLINE')
+                    for case in child.cases:
+                        if mode == "case" or case.execution == "timed_out":
+                            case_end(stream, case)
                     report.merge(child)
                     if returncode == 130:
                         del pending[future]
                         raise KeyboardInterrupt
                 except Exception as exc:
-                    worker_error(path, case_id, str(exc))
+                    worker_error(path, case_id, str(exc), progress_path=str(report_path)+".progress", mode=mode)
                 del pending[future]
         except KeyboardInterrupt:
             report.exit_code = 130
             report.complete = False
-            for path, _, _, _, case_id in pending.values():
+            for path, _, case_id in unscheduled:
                 worker_error(path, case_id, "任务未返回完整结果", "interrupted")
+            for path, report_path, _, mode, case_id in pending.values():
+                worker_error(path, case_id, "任务未返回完整结果", "interrupted", progress_path=str(report_path)+".progress", mode=mode)
             print("运行已中断", file=stream)
         finally:
             stopped.set()
@@ -212,9 +244,4 @@ def run_parallel(files, options, *, report, stream):
 
     report.duration = time.perf_counter() - started
     report.refresh_result()
-    print(f'\n=== 总计：{len(files)} 个文件，调度粒度={options.parallel_scope}，耗时 {report.duration:.3f}s ===', file=stream)
-    print(f"Ran {report.counts['tests']} tests in {report.duration:.3f}s", file=stream)
-    print(" ".join(f"{key}={report.counts[key]}" for key in COUNTERS if key != "collected"), file=stream)
-    print("OK" if report.exit_code == 0 else "未发现测试用例" if report.exit_code == 3 else
-          "运行已中断" if report.exit_code == 130 else "FAILED", file=stream)
     return report

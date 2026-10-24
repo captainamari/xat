@@ -121,9 +121,10 @@ class ExecutionLoggingTests(unittest.TestCase):
             self.assertEqual(proc.stderr.count('[CASE START]'), 6)
             self.assertEqual(proc.stderr.count('[CASE END]'), 6)
             for case in report['cases']:
-                self.assertEqual(summary.count('run_id='+case['case_run_id']), 1)
+                self.assertEqual(summary.count(case['case_run_id'][:8]+'…'), 1)
             self.assertIn('[CASE END] SCRIPT_ERROR', proc.stderr)
-            self.assertIn('business defect', summary)
+            self.assertNotIn('business defect', summary)
+            self.assertIn('business defect', proc.stderr.split('[运行汇总]')[0])
 
     def test_cli_http_modes_and_level_propagate_to_workers(self):
         self.write('test_request.py', '''

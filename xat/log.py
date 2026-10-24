@@ -9,7 +9,7 @@ _logger = logging.getLogger("xat")
 _logger.addHandler(logging.NullHandler())
 _console_handler = None
 _FORMATS = {
-    "standard": "[%(prefix)s] %(asctime)s [%(filename)s:%(lineno)d] [%(levelname)s] %(message)s",
+    "standard": "[%(prefix)s] %(asctime)s [%(filename)s:%(lineno)d] [%(process)d] [%(levelname)s] %(message)s",
     "simple": "[%(prefix)s] [%(levelname)s] %(message)s",
 }
 _COLORS = {"red": "\033[31m", "green": "\033[32m", "yellow": "\033[33m",
@@ -31,6 +31,10 @@ class _ColorFormatter(logging.Formatter):
 
 class _LoggerAdapter(logging.LoggerAdapter):
     def process(self, msg, kwargs):
+        from xat._console import case_context
+        context = case_context.get()
+        if context and self.extra.get('prefix') != 'http':
+            msg = f'{msg} | case={context[0]} | run_id={context[1]}'
         extra = kwargs.get("extra")
         kwargs["extra"] = {**self.extra, **({} if extra is None else extra)}
         if "color" in kwargs["extra"] and kwargs["extra"]["color"] not in _COLORS:
