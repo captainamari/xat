@@ -26,7 +26,7 @@ class ParallelTests(unittest.TestCase):
     def run_cli(self, *args):
         env = dict(os.environ, PYTHONIOENCODING="utf-8")
         env.pop("PYTHONPATH", None)
-        return subprocess.run([sys.executable, "-m", "xat", *map(str, args)],
+        return subprocess.run([sys.executable, "-m", "xat", *map(str, args), "--parallel-scope", "file"],
                               cwd=self.folder, env=env, capture_output=True,
                               text=True, encoding="utf-8", timeout=25)
 
@@ -147,7 +147,7 @@ class ParallelTests(unittest.TestCase):
         self.assertIn(str(bad), p.stderr)
         self.assertIn("BROKEN_IMPORT", p.stderr)
         self.assertIn("test_good", p.stderr)
-        self.assertIn("tests=2 failures=0 errors=1", p.stderr)
+        self.assertIn("tests=1 failures=0 errors=1", p.stderr)
 
     def test_custom_pattern_and_explicit_nonmatching_file(self):
         file = self.write("check_order.py", '''

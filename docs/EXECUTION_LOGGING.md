@@ -1,4 +1,4 @@
-# 0.5.0 执行日志
+# 0.6.0 执行日志
 
 ## 默认输出
 
@@ -7,14 +7,14 @@
 - `[CASE START]`：带时区的开始时间、完整方法名、唯一 case run_id；`-v` 额外显示场景说明。
 - `[REQUEST BEGIN/END]`：调用参数（method、url、params、显式 headers、body）、http_id、所属 case/run_id。
 - `[RESPONSE BEGIN/END]`：HTTP 状态、响应 URL、headers、可读 body、耗时及同一个 http_id。
-- `[CASE END]`：PASS/FAIL/ERROR/SKIP/XFAIL/XPASS/INTERRUPTED、方法名、耗时、run_id；在 teardown 和 addCleanup 执行后输出。
-- 最终清单：分别列出成功、失败、跳过、预期失败、中断用例，包含完整方法名、文件、耗时、run_id 和简要失败原因；完整 traceback 继续输出。
+- `[CASE END]`：SUCCESS/ASSERT_ERROR/SCRIPT_ERROR/SYSTEM_ERROR/TIMEOUT_ERROR（跳过等显示执行备注）、方法名、耗时、run_id；在 teardown 和 addCleanup 执行后输出。
+- 最终清单：分别列出成功、失败方法及跳过/expectedFailure 执行备注，包含完整方法名、文件、耗时、run_id 和简要失败原因；完整 traceback 继续输出。
 
-每个 test 方法是一条 case。失败清单包含断言失败、脚本/清理异常和 unexpected success；expected failure 单列，不算失败。HTTP 4xx/5xx 只是响应状态，由用例断言决定 PASS/FAIL；传输异常以 `[RESPONSE ERROR]` 记录后原样抛出。
+每个 test 方法是一条 case。失败清单包含断言失败、脚本/清理异常和 unexpected success；expected failure 作为执行备注单列，不算成功或失败。HTTP 4xx/5xx 只是响应状态，由用例断言决定执行结果；传输异常以 `[RESPONSE ERROR]` 记录后原样抛出。
 
-导入、模块/类 fixture、worker、报告写入等异常单列为运行级事件，不伪造测试方法。结果不完整时明确显示 `complete=false`，缺失结果不会被计为成功。强制结束进程或 worker 崩溃时无法保证子进程输出 CASE END，此时以父进程的运行级事件和不完整标记为准。
+导入、模块/类 fixture、worker、报告写入等异常单列为运行级事件。已知方法 worker 崩溃还会记录该方法为 SYSTEM_ERROR；发现阶段未知方法不伪造结果。结果不完整时明确显示 `complete=false`，缺失结果不会被计为成功。强制结束进程或 worker 崩溃时无法保证子进程输出 CASE END，此时以父进程的运行级事件和不完整标记为准。
 
-串行实时输出；并发仍按文件完成顺序成块显示，文件内部请求/响应不会被其他 worker 的日志插入。最终分类清单只由父进程打印一次，不改变原有文件级并发方式。
+串行实时输出；并发按任务完成顺序成块显示，默认每个方法一块，`--parallel-scope file` 则每个文件一块。请求/响应不会被其他 worker 的日志插入，最终分类清单只由父进程打印一次。
 
 ## 控制输出
 
@@ -53,23 +53,21 @@ response = request("GET", "http://127.0.0.1:8080/health")
 - 非流式请求使用 requests 已缓存的 content，仅为日志尝试解析 JSON；不改变原生 Response、返回值、异常、重试、超时和业务判定。诊断格式化或 handler 异常不替代 HTTP 结果。
 - 日志不自动脱敏或截断。可用 summary/off 控制报文输出；URL、异常文本及业务自己打印的内容仍由业务控制。
 - case 关联使用当前执行上下文；模块导入和类 fixture 等没有具体方法上下文时显示 `<outside-case>`。业务自行创建的线程不自动继承 case 关联。
-- JSON v1 报告仍保存运行结果，不把 HTTP 报文放进报告。边界和最终清单中的 run_id 对应 `CaseResult.case_run_id`，不是整个 RunResult 的运行 ID。
+- JSON v2 报告仍保存运行结果，不把 HTTP 报文放进报告。边界和最终清单中的 run_id 对应 `CaseResult.case_run_id`，不是整个 RunResult 的运行 ID。
 
 ## 完整单 case 实际日志
 
-下面记录真实执行 `xatrun demo/test_support.py -v --log-style simple --color never` 的输出（本地 demo 服务使用临时端口，另以 `--json-report` 验证结果一致）。包含 setup 中的业务日志、创建订单请求、断言通过后的业务日志、cleanup 删除请求和最终汇总。时间、端口、ID、耗时每次运行会变化。
-
-复现时先启动 `python -m demo.server`；默认端口 8080。下方仅把机器绝对仓库路径替换成 `<repo>`。
+以下为 0.6.0 实际执行 `xatrun demo/test_support.py -v --log-style simple --color never` 的输出（另存 JSON 校验）。本地 demo 服务使用临时端口。复现时可先启动 `python -m demo.server` 使用默认 8080；时间、ID、端口和耗时每次变化。仅将机器仓库路径替换为 `<repo>`。
 
 ```text
-[CASE START] 2026-10-23T21:26:13.576+09:00 | demo.test_support.CaseToolsTests.test_cached_template_and_http_request
-  run_id=edb42880-f23c-4935-948d-c7753bccb064
+[CASE START] 2026-10-24T15:41:23.291+08:00 | demo.test_support.CaseToolsTests.test_cached_template_and_http_request
+  run_id=2c7e8058-d637-4a1f-8276-59610f607492
   场景：缓存模板副本，发送业务请求并清理资源
 [demo.test_support.CaseToolsTests.test_cached_template_and_http_request] [INFO] 准备订单模板场景
-[http] [INFO] [REQUEST BEGIN] POST http://127.0.0.1:38797/orders | http_id=5c4297d753e7 | case=demo.test_support.CaseToolsTests.test_cached_template_and_http_request | run_id=edb42880-f23c-4935-948d-c7753bccb064
+[http] [INFO] [REQUEST BEGIN] POST http://127.0.0.1:38721/orders | http_id=f56a460d4040 | case=demo.test_support.CaseToolsTests.test_cached_template_and_http_request | run_id=2c7e8058-d637-4a1f-8276-59610f607492
 {
   "method": "POST",
-  "url": "http://127.0.0.1:38797/orders",
+  "url": "http://127.0.0.1:38721/orders",
   "params": null,
   "headers": {},
   "body": {
@@ -77,93 +75,81 @@ response = request("GET", "http://127.0.0.1:8080/health")
     "qty": 2
   }
 }
-[REQUEST END] http_id=5c4297d753e7
-[http] [INFO] [RESPONSE BEGIN] HTTP 201 | 0.017s | http_id=5c4297d753e7 | case=demo.test_support.CaseToolsTests.test_cached_template_and_http_request | run_id=edb42880-f23c-4935-948d-c7753bccb064
+[REQUEST END] http_id=f56a460d4040
+[http] [INFO] [RESPONSE BEGIN] HTTP 201 | 0.002s | http_id=f56a460d4040 | case=demo.test_support.CaseToolsTests.test_cached_template_and_http_request | run_id=2c7e8058-d637-4a1f-8276-59610f607492
 {
   "status_code": 201,
-  "url": "http://127.0.0.1:38797/orders",
+  "url": "http://127.0.0.1:38721/orders",
   "headers": {
     "Server": "BaseHTTP/0.6 Python/3.12.14",
-    "Date": "Fri, 23 Oct 2026 12:26:13 GMT",
+    "Date": "Sat, 24 Oct 2026 07:41:23 GMT",
     "Content-Type": "application/json",
     "Content-Length": "80"
   },
   "body": {
-    "id": "c2d58bd9506a4b6697bd58af1ac10f91",
+    "id": "6173edfc3d5e44dd8d2951622accccc9",
     "sku": "A-1",
     "qty": 2,
     "total": 200
   }
 }
-[RESPONSE END] http_id=5c4297d753e7
-[demo.test_support.CaseToolsTests.test_cached_template_and_http_request] [INFO] 订单创建成功：c2d58bd9506a4b6697bd58af1ac10f91
-[http] [INFO] [REQUEST BEGIN] DELETE http://127.0.0.1:38797/orders/c2d58bd9506a4b6697bd58af1ac10f91 | http_id=f3b74317994b | case=demo.test_support.CaseToolsTests.test_cached_template_and_http_request | run_id=edb42880-f23c-4935-948d-c7753bccb064
+[RESPONSE END] http_id=f56a460d4040
+[demo.test_support.CaseToolsTests.test_cached_template_and_http_request] [INFO] 订单创建成功：6173edfc3d5e44dd8d2951622accccc9
+[http] [INFO] [REQUEST BEGIN] DELETE http://127.0.0.1:38721/orders/6173edfc3d5e44dd8d2951622accccc9 | http_id=e849afd32231 | case=demo.test_support.CaseToolsTests.test_cached_template_and_http_request | run_id=2c7e8058-d637-4a1f-8276-59610f607492
 {
   "method": "DELETE",
-  "url": "http://127.0.0.1:38797/orders/c2d58bd9506a4b6697bd58af1ac10f91",
+  "url": "http://127.0.0.1:38721/orders/6173edfc3d5e44dd8d2951622accccc9",
   "params": null,
   "headers": {},
   "body": null
 }
-[REQUEST END] http_id=f3b74317994b
-[http] [INFO] [RESPONSE BEGIN] HTTP 204 | 0.001s | http_id=f3b74317994b | case=demo.test_support.CaseToolsTests.test_cached_template_and_http_request | run_id=edb42880-f23c-4935-948d-c7753bccb064
+[REQUEST END] http_id=e849afd32231
+[http] [INFO] [RESPONSE BEGIN] HTTP 204 | 0.001s | http_id=e849afd32231 | case=demo.test_support.CaseToolsTests.test_cached_template_and_http_request | run_id=2c7e8058-d637-4a1f-8276-59610f607492
 {
   "status_code": 204,
-  "url": "http://127.0.0.1:38797/orders/c2d58bd9506a4b6697bd58af1ac10f91",
+  "url": "http://127.0.0.1:38721/orders/6173edfc3d5e44dd8d2951622accccc9",
   "headers": {
     "Server": "BaseHTTP/0.6 Python/3.12.14",
-    "Date": "Fri, 23 Oct 2026 12:26:13 GMT",
+    "Date": "Sat, 24 Oct 2026 07:41:23 GMT",
     "Content-Type": "application/json",
     "Content-Length": "0"
   },
   "body": ""
 }
-[RESPONSE END] http_id=f3b74317994b
-[demo.test_support.CaseToolsTests.test_cached_template_and_http_request] [INFO] 订单已清理：c2d58bd9506a4b6697bd58af1ac10f91
-[CASE END] PASS | demo.test_support.CaseToolsTests.test_cached_template_and_http_request | 0.024s
-  run_id=edb42880-f23c-4935-948d-c7753bccb064
+[RESPONSE END] http_id=e849afd32231
+[demo.test_support.CaseToolsTests.test_cached_template_and_http_request] [INFO] 订单已清理：6173edfc3d5e44dd8d2951622accccc9
+[CASE END] SUCCESS | demo.test_support.CaseToolsTests.test_cached_template_and_http_request | 0.004s
+  run_id=2c7e8058-d637-4a1f-8276-59610f607492
 ----------------------------------------------------------------------
-Ran 1 test in 0.024s
+Ran 1 test in 0.004s
 
 OK
 
-[运行汇总] status=passed exit_code=0 complete=true duration=0.024s
+[运行汇总] exit_code=0 complete=true duration=0.005s
 成功用例（1）
-  [PASS] demo.test_support.CaseToolsTests.test_cached_template_and_http_request | 0.024s | run_id=edb42880-f23c-4935-948d-c7753bccb064
+  [SUCCESS] demo.test_support.CaseToolsTests.test_cached_template_and_http_request | 0.004s | run_id=2c7e8058-d637-4a1f-8276-59610f607492
     文件：<repo>/demo/test_support.py
 失败用例（0）
-跳过用例（0）
-预期失败用例（0）
-中断用例（0）
+执行备注（跳过/expectedFailure，不计成功）（0）
+文件汇总（1，不计入方法数量）
+  [SUCCESS] <repo>/demo/test_support.py
 ```
 
-## 负向 HTTP 与混合结果
+## 混合成功/失败：方法并发
 
-实际执行 `demo/test1.py` 收到 HTTP 400，用例断言匹配，结果为 PASS：
-
-```text
-[http] [INFO] [RESPONSE BEGIN] HTTP 400 | 0.003s | http_id=b5509f5e3011 | case=demo.test1.InvalidOrderTests.test_invalid_quantity | run_id=04b2c4e4-f8e2-4aff-bb48-fbb56ca228e2
-[CASE END] PASS | demo.test1.InvalidOrderTests.test_invalid_quantity | 0.003s
-[运行汇总] status=passed exit_code=0 complete=true duration=0.004s
-成功用例（1）
-失败用例（0）
-预期失败用例（0）
-```
-
-向 demo 服务注入 `--wrong-total` 后执行 `xatrun demo/test.py demo/test1.py -v`，完整方法清单如下（摘录真实串行输出；并发 `-c 2` 亦验证为相同判定）：
+启动注入错误的服务 `python -m demo.server --wrong-total`，运行 `xatrun demo/test.py demo/test1.py -c 2 -v`：负向 HTTP 400 场景断言通过，记 SUCCESS；正常创建场景总价断言失败，记 ASSERT_ERROR，其删除订单的清理请求仍执行。以下摘录实际结果：
 
 ```text
-[运行汇总] status=failed exit_code=1 complete=true duration=0.008s
+[运行汇总] exit_code=1 complete=true duration=0.235s
 成功用例（1）
-  [PASS] demo.test1.InvalidOrderTests.test_invalid_quantity | 0.001s | run_id=b38252c5-3c9c-4840-9d72-3bd59a75a84b
+  [SUCCESS] demo.test1.InvalidOrderTests.test_invalid_quantity | 0.003s | run_id=e7457e61-1e39-4c9a-8ea8-3e3d5f414aaf
     文件：<repo>/demo/test1.py
 失败用例（1）
-  [FAIL] demo.test.OrderTests.test_create_and_get | 0.005s | run_id=506383fd-12c6-4f41-8fd6-fa41ea47c21a
+  [ASSERT_ERROR] demo.test.OrderTests.test_create_and_get | 0.004s | run_id=046d609e-2b78-4e94-a6dd-6cea00ac3b5d
     文件：<repo>/demo/test.py
     assertion_failed: 100 != 200 : 两件商品的总价
-跳过用例（0）
-预期失败用例（0）
-中断用例（0）
+执行备注（跳过/expectedFailure，不计成功）（0）
+文件汇总（2，不计入方法数量）
+  [ASSERT_ERROR] <repo>/demo/test.py
+  [SUCCESS] <repo>/demo/test1.py
 ```
-
-验证：111 项自动化测试在源码环境及隔离 wheel 安装环境通过；新增覆盖串行/并发生命周期、cleanup 的请求归属、HTTP 400/403 负向通过、分类清单、日志模式透传、超时原样抛出、流和上传不读取、空/二进制响应和日志 handler 故障。真实 demo 还验证故障断言后的订单清理。

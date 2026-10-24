@@ -11,7 +11,7 @@ from xat._result import StructuredResult
 from xat.log import configure_logging
 from xat._console import print_summary
 from xat._http_log import configure_http_logging
-from xat.result import CaseStatus, ErrorInfo, RunResult, RunStatus
+from xat.result import CaseRunState, ErrorInfo, RunResult
 
 
 @dataclass
@@ -25,37 +25,50 @@ class RunRequest:
     color: str = "auto"
     json_report: str | os.PathLike | None = None
     http_log: str = "full"
+    parallel_scope: str = "case"
 
 
-def _execute_files(files, options, report=None, stream=None):
+def _execute_files(files, options, report=None, stream=None, *, case_id=None, suite=None):
     report = report if report is not None else RunResult(files=[str(f) for f in files])
     stream = sys.stderr if stream is None else stream
     started = time.perf_counter()
     collector = None
     try:
-        suite = collect_files(files)
+        suite = collect_files(files, case_id=case_id) if suite is None else suite
+        if case_id is not None:
+            matches = [test for test in suite if test.id() == case_id]
+            if len(matches) != 1:
+                raise ValueError(f"测试方法已变化或不存在：{case_id}")
+            suite = unittest.TestSuite(matches)
         report.counts["collected"] = suite.countTestCases()
         if not report.counts["collected"]:
             print("未发现测试用例", file=stream)
             return report
 
+        fixture_sources = {}
+        for test in suite:
+            source = getattr(test, "_xat_source_file", "")
+            fixture_sources[type(test).__module__] = source
+            fixture_sources[type(test).__module__ + "." + type(test).__qualname__] = source
+
         def result_factory(*args, **kwargs):
             nonlocal collector
             collector = StructuredResult(*args, report=report, **kwargs)
+            collector.fixture_sources = fixture_sources
             return collector
 
         unittest.TextTestRunner(stream=stream, verbosity=2 if options.verbose else 1,
                                 resultclass=result_factory).run(suite)
     except KeyboardInterrupt:
-        report.status = RunStatus.INTERRUPTED
+        report.exit_code = 130
         report.complete = False
-        report.issues.append(ErrorInfo("interrupted", "运行已中断", CaseStatus.INTERRUPTED, scope="run"))
+        report.issues.append(ErrorInfo("interrupted", "运行已中断", CaseRunState.SYSTEM_ERROR, scope="run"))
         print("运行已中断", file=stream)
     finally:
         if collector is not None:
             collector.update_counts()
         report.duration = time.perf_counter() - started
-        report.refresh_status()
+        report.refresh_result()
     return report
 
 
@@ -82,6 +95,8 @@ def run(options, *, stream=None):
                 raise ValueError("并发数必须是正整数")
             if not isinstance(options.pattern, str) or not options.paths:
                 raise ValueError("需要非空输入路径和字符串发现模式")
+            if options.parallel_scope not in ("case", "file"):
+                raise ValueError("parallel_scope 必须是 case 或 file")
             if options.http_log not in ("full", "summary", "off"):
                 raise ValueError("http_log 必须是 full、summary 或 off")
             if options.log_level not in ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"):
@@ -95,7 +110,7 @@ def run(options, *, stream=None):
                 report_allowed = False
                 raise ValueError("JSON 报告路径不能是输入测试文件")
         except (ValueError, TypeError, OSError, ImportError) as exc:
-            report.status = RunStatus.INVALID_INPUT
+            report.exit_code = 2
             report.issues.append(ErrorInfo("invalid_input", str(exc), scope="run"))
             print(str(exc), file=stream)
         else:
@@ -107,9 +122,9 @@ def run(options, *, stream=None):
             else:
                 report = _execute_files(files, options, report=report, stream=stream)
     except KeyboardInterrupt:
-        report.status = RunStatus.INTERRUPTED
+        report.exit_code = 130
         report.complete = False
-        report.issues.append(ErrorInfo("interrupted", "运行已中断", CaseStatus.INTERRUPTED, scope="run"))
+        report.issues.append(ErrorInfo("interrupted", "运行已中断", CaseRunState.SYSTEM_ERROR, scope="run"))
         print("运行已中断", file=stream)
     except Exception as exc:
         import traceback
@@ -118,13 +133,13 @@ def run(options, *, stream=None):
                                       exception_type=type(exc).__name__, traceback=traceback.format_exc(), scope="run"))
         print(f"运行器异常：{exc}", file=stream)
     report.duration = time.perf_counter() - started
-    report.refresh_status()
+    report.refresh_result()
     if report_allowed:
         try:
             report.write_json(options.json_report)
         except (OSError, ValueError, TypeError) as exc:
             report.issues.append(ErrorInfo("report_write_error", str(exc), scope="run"))
-            report.refresh_status()
+            report.refresh_result()
             print(f"无法写入 JSON 报告：{exc}", file=stream)
     print_summary(report, stream)
     return report

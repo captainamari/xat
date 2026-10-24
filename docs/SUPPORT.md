@@ -7,7 +7,7 @@
 | Python | 声明最低 3.11；已执行的版本和环境见实现记录，其他环境未宣称验证 |
 | HTTP | 使用 requests；请求体和响应体保持业务自己的格式 |
 | 用例 | CLI 仅收集当前模块定义的 BaseCase 子类（含间接继承）；支持 setup/teardown 及原生 setUp/tearDown |
-| 执行 | 默认当前进程串行；-c N 按文件启用独立子进程并发，文件内串行；多目录/文件入口按规范化绝对路径统一去重 |
+| 执行 | 默认当前进程串行；-c N 默认按方法启用独立子进程并发，file 模式保留文件内串行；多目录/文件入口按规范化绝对路径统一去重 |
 | 判定 | 使用 unittest 原生结果，保留跳过、subTest、预期失败和清理错误语义 |
 | 输出 | 逐例开始/结束、分类用例清单、unittest traceback；HTTP 默认 INFO 展示请求与响应，可用 --http-log full/summary/off 调整 |
 | 上下文 | 每方法独立 CaseContext；get_global 按环境变量、上下文、默认值读取 |
@@ -41,10 +41,8 @@ expectedFailure 不计入失败，unexpectedSuccess 判为失败。没有用例�
 
 0.3.0 进行了公开 API 改名，不保留旧名称别名。迁移与 JSON/日志详细规则见 [0.3.0 说明](NAMING_JSON_LOGGING.md)。
 
-0.4.0 命令统一为 `xatrun` 或 `python -m xat`（直接跟路径）。并发日志按文件完成后输出，
-结果汇总保留原生 unittest 计数；子进程异常退出为失败，中断返回 130。完整说明见 [运行器](RUNNER.md)。
-并发模式每个文件使用新进程，不跨文件共享模块状态、缓存和 Session；跨文件的数据库资源隔离由业务负责。
-本轮不提供方法级并发、数据驱动、自动重试或单任务超时；Ctrl+C 强制回收子进程，不保证外部业务资源清理。
+命令统一为 `xatrun` 或 `python -m xat`。0.6.0 默认方法级调度，`-c N` 限制同时运行的方法数；同文件方法也可并发。需要共享类/模块 fixture 时使用 `--parallel-scope file`。各 worker 为独立进程，类/模块初始化随各任务分别执行，外部业务资源隔离由业务负责。
 
-0.5.0 新增可选 JSON 报告、RunRequest/RunResult 和 HttpClient 扩展入口；原 request 返回类型及 case 行为不变。
-完整语义、能力边界和验证记录见 [结果与 HTTP 客户端](RESULTS_HTTP_CLIENT.md)。
+结果统一为 CaseRunState 五种定义；JSON 报告升级为 v2。参数错误等作为运行诊断，不增加 case 状态。详见 [运行器](RUNNER.md) 和 [结果与 HTTP 客户端](RESULTS_HTTP_CLIENT.md)。
+
+不提供数据驱动、自动重试或单任务强制超时；Ctrl+C 强制回收子进程，不保证外部业务资源清理。原 request 与可选 HttpClient 的响应/异常语义保持不变。

@@ -3,7 +3,7 @@
 xat 是一个轻量的 Python 接口业务测试框架，提供 HTTP 请求、测试用例生命周期和命令行批量执行能力。
 使用者通过 Python 编写业务场景，按自己的接口规范、认证方式和测试环境进行定制。
 
-当前版本 0.5.0 提供文件级并发执行、用例上下文、彩色日志、可选的方法缓存和 JSON 访问视图。HTTP/HTTPS 请求由 requests 发送，
+当前版本 0.6.0 提供方法级并发执行、用例上下文、彩色日志、可选的方法缓存和 JSON 访问视图。HTTP/HTTPS 请求由 requests 发送，
 请求体、响应格式和业务成功条件由用例决定；用例基类与运行器本身不绑定通信协议。
 
 0.3.0 统一了公开 API 命名，旧脚本需按 [命名迁移表](docs/NAMING_JSON_LOGGING.md#命名与迁移) 更新导入和调用。
@@ -17,7 +17,7 @@ xat 是一个轻量的 Python 接口业务测试框架，提供 HTTP 请求、�
 | 能力 | 当前提供的功能 |
 | --- | --- |
 | HTTP 请求 | `request` 支持 HTTP/HTTPS、查询参数、JSON、表单、请求头和显式 Session；返回原生响应，业务结构由使用者定义 |
-| 批量执行 | `xatrun` 接收多个文件/目录，递归发现 `test*.py` 中的 `BaseCase` 子类；跨入口按绝对路径去重，`-c N` 启用文件级进程并发 |
+| 批量执行 | `xatrun` 接收多个文件/目录，递归发现 `test*.py` 中的 `BaseCase` 子类；跨入口按绝对路径去重，`-c N` 默认启用方法级进程并发，同文件多方法也可并发 |
 | 断言 | 继承 unittest 的 `assertEqual`、`assertIn`、`assertRaises` 等断言，可验证状态码、响应字段及业务规则 |
 | 用例骨架与清理 | `setup`、测试方法、`teardown` 组织单个场景；`addCleanup` 登记资源回收；每个方法有独立上下文 |
 | 日志 | 等级过滤、用例/业务标识、调用位置、异常堆栈；标准/简洁格式、自定义格式和可控颜色 |
@@ -61,7 +61,7 @@ python -m demo.server
 xatrun demo -v
 # 或者仅运行一个文件
 xatrun demo/test.py -v
-# 最多同时执行 4 个文件
+# 最多同时执行 4 个测试方法（可改为 8 等，4 不是框架上限）
 xatrun demo -c 4 -v
 # 等价入口
 python -m xat demo -v
@@ -123,7 +123,7 @@ class UserTests(BaseCase):
 ```text
 xatrun <目录或.py文件> [更多路径 ...] [-v] [-c N] [-p test*.py]
        [--log-level INFO] [--log-style standard|simple] [--color auto|always|never]
-       [--json-report result.json]
+       [--parallel-scope case|file] [--http-log full|summary|off] [--json-report result.json]
 ```
 
 - 目录入口递归查找 `test*.py`，普通嵌套目录不要求 `__init__.py`；`-p` 可更改文件名模式。
@@ -140,9 +140,9 @@ xatrun <目录或.py文件> [更多路径 ...] [-v] [-c N] [-p test*.py]
 同一场景的多个请求按顺序写在该方法中，不让不同测试方法依赖执行顺序或共享 context。
 用例基类为 `BaseCase`；命令是 `xatrun`，实现位于 `xat/cli.py`。
 
-默认 `-c 1` 在当前进程串行执行。`-c N`（N > 1）最多同时运行 N 个文件，每个文件使用新的 Python 子进程，
-文件内的类和测试方法仍由 unittest 串行执行。因此，单个文件有很多方法时，不会被拆分到多个进程。
-并发文件应使用独立的业务资源；Python 进程隔离不会隔离共同操作的数据库记录或账号。
+默认 `-c 1` 在当前进程串行执行。`-c N`（N > 1）默认最多同时运行 N 个测试方法，每个方法使用新的 Python 子进程，单文件多方法也会拆分调度。
+方法模式的类/模块 fixture 会在各任务中分别执行。需要同文件共享初始化时使用 `--parallel-scope file`，保留文件内串行。
+并发场景应使用独立的业务资源；Python 进程隔离不会隔离共同操作的数据库记录或账号。
 
 | 退出码 | 含义 |
 | --- | --- |
@@ -152,8 +152,8 @@ xatrun <目录或.py文件> [更多路径 ...] [-v] [-c N] [-p test*.py]
 | 3 | 没有收集到用例 |
 | 130 | 用户中断执行 |
 
-串行逐例输出开始/结束、状态和耗时；并发按完成顺序输出每个文件的日志/结果。最后分别列出成功、失败、跳过、预期失败和中断用例，以及计数和退出码。
-运行中的文件日志会在该文件完成后显示。子进程异常退出也会判为失败，不会丢失失败后返回成功。
+串行逐例输出开始/结束、状态和耗时；并发按任务完成顺序输出日志/结果，默认每方法一块。最后分别列出成功、失败方法和执行备注，以及计数和退出码。
+运行中任务的日志会在该任务完成后显示。子进程异常退出也会判为失败，不会丢失失败后返回成功。
 详细并发边界和计数说明见 [xatrun 使用说明](docs/RUNNER.md)。
 
 ## 结构化结果与可选 HTTP 扩展
@@ -168,13 +168,14 @@ xatrun demo -c 4 --json-report result.json
 from xat import RunRequest, run
 result = run(RunRequest(paths=["demo"], concurrent=4))
 for case in result.cases:
-    print(case.case_id, case.status, case.issues)
+    print(case.case_id, case.state.name if case.state is not None else case.execution, case.issues)
 ```
 
 报告区分方法结果、fixture/导入错误和 worker 异常，保留主失败与清理错误；
-`complete=False` 表示结果不完整。用例状态、HTTP 状态码、业务码和进程退出码分别解释。
+`complete=False` 表示结果不完整。用例结果统一为 `SUCCESS=0`、`ASSERT_ERROR=1`、`SCRIPT_ERROR=2`、`SYSTEM_ERROR=3`、`TIMEOUT_ERROR=4`，JSON v2 保存名称。
+业务通过断言判断预期；预期的 HTTP 403 或已正确捕获的异常均可判定 SUCCESS。参数错误是运行诊断，不作为 case 状态。
 `request()` 仍返回原生 requests.Response；需要业务扩展时显式使用 `HttpClient`。
-完整模型、资源所有权、扩展示例和验证边界见 [0.5.0 说明](docs/RESULTS_HTTP_CLIENT.md)。
+完整模型、资源所有权、扩展示例和验证边界见 [结果与迁移说明](docs/RESULTS_HTTP_CLIENT.md)。
 
 ## 上下文、日志与缓存
 
@@ -255,7 +256,7 @@ docs/               接入说明与能力边界
 - [接入自己的 HTTP 业务](docs/INTEGRATION.md)：认证、Session、资源清理和业务目录组织。
 - [用例、日志与缓存](docs/CASE_LOG_CACHE.md)：详细 API、使用约束和实现取舍。
 - [支持范围](docs/SUPPORT.md)：当前能力及尚未提供的功能。
-- [xatrun 使用说明](docs/RUNNER.md)：多入口、文件级并发、日志和退出码。
+- [xatrun 使用说明](docs/RUNNER.md)：多入口、方法级调度、文件兼容模式、日志和退出码。
 
 ## 回归验证
 

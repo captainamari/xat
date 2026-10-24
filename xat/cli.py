@@ -16,7 +16,9 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog="xatrun", description="HTTP 业务测试运行器")
     parser.add_argument("paths", nargs="+", help="一个或多个测试目录或 .py 文件")
     parser.add_argument("-c", "--concurrent", type=positive_int, default=1,
-                        help="同时执行的文件数，默认 1；文件内的用例仍串行执行")
+                        help="最大并发任务数，默认 1；默认任务为一个测试方法，无固定上限 4")
+    parser.add_argument("--parallel-scope", choices=["case", "file"], default="case",
+                        help="并发调度粒度：默认 case（方法），file 保留文件内串行与共享 fixture")
     parser.add_argument("-p", "--pattern", default="test*.py", help="目录发现模式，默认 test*.py")
     parser.add_argument("-v", "--verbose", action="store_true", help="在用例边界中显示场景说明")
     parser.add_argument("--log-level", default="INFO",
@@ -33,7 +35,7 @@ def main(argv=None):
     from xat.runner import RunRequest, run
     return run(RunRequest(paths=args.paths, concurrent=args.concurrent, pattern=args.pattern,
                           verbose=args.verbose, log_level=args.log_level, log_style=args.log_style,
-                          color=args.color, json_report=args.json_report, http_log=args.http_log)).exit_code
+                          color=args.color, json_report=args.json_report, http_log=args.http_log, parallel_scope=args.parallel_scope)).exit_code
 
 
 if __name__ == "__main__":
