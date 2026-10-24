@@ -17,6 +17,8 @@ def main(argv=None):
     parser.add_argument("paths", nargs="+", help="一个或多个测试目录或 .py 文件")
     parser.add_argument("-c", "--concurrent", type=positive_int, default=1,
                         help="最大并发任务数，默认 1；默认任务为一个测试方法，无固定上限 4")
+    parser.add_argument("--case-timeout", type=float, default=300.0,
+                        help="每方法执行时限（秒），默认 300，必须大于 0")
     parser.add_argument("--parallel-scope", choices=["case", "file"], default="case",
                         help="并发调度粒度：默认 case（方法），file 保留文件内串行与共享 fixture")
     parser.add_argument("-p", "--pattern", default="test*.py", help="目录发现模式，默认 test*.py")
@@ -35,7 +37,7 @@ def main(argv=None):
     from xat.runner import RunRequest, run
     return run(RunRequest(paths=args.paths, concurrent=args.concurrent, pattern=args.pattern,
                           verbose=args.verbose, log_level=args.log_level, log_style=args.log_style,
-                          color=args.color, json_report=args.json_report, http_log=args.http_log, parallel_scope=args.parallel_scope)).exit_code
+                          color=args.color, json_report=args.json_report, http_log=args.http_log, parallel_scope=args.parallel_scope, case_timeout=args.case_timeout)).exit_code
 
 
 if __name__ == "__main__":

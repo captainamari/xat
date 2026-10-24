@@ -1,6 +1,7 @@
 """Python 与 CLI 共用的本地执行入口。"""
 from dataclasses import dataclass
 import os
+import math
 from pathlib import Path
 import sys
 import time
@@ -26,9 +27,10 @@ class RunRequest:
     json_report: str | os.PathLike | None = None
     http_log: str = "full"
     parallel_scope: str = "case"
+    case_timeout: float = 300.0
 
 
-def _execute_files(files, options, report=None, stream=None, *, case_id=None, suite=None):
+def _execute_files(files, options, report=None, stream=None, *, case_id=None, suite=None, progress=None):
     report = report if report is not None else RunResult(files=[str(f) for f in files])
     stream = sys.stderr if stream is None else stream
     started = time.perf_counter()
@@ -45,6 +47,9 @@ def _execute_files(files, options, report=None, stream=None, *, case_id=None, su
             print("未发现测试用例", file=stream)
             return report
 
+        if progress is not None:
+            progress.start_task(report, next(iter(suite)) if case_id is not None else None)
+
         fixture_sources = {}
         for test in suite:
             source = getattr(test, "_xat_source_file", "")
@@ -55,6 +60,7 @@ def _execute_files(files, options, report=None, stream=None, *, case_id=None, su
             nonlocal collector
             collector = StructuredResult(*args, report=report, **kwargs)
             collector.fixture_sources = fixture_sources
+            collector.progress = progress
             return collector
 
         unittest.TextTestRunner(stream=stream, verbosity=2 if options.verbose else 1,
@@ -69,6 +75,8 @@ def _execute_files(files, options, report=None, stream=None, *, case_id=None, su
             collector.update_counts()
         report.duration = time.perf_counter() - started
         report.refresh_result()
+        if progress is not None:
+            progress.finish_task(report)
     return report
 
 
@@ -95,6 +103,9 @@ def run(options, *, stream=None):
                 raise ValueError("并发数必须是正整数")
             if not isinstance(options.pattern, str) or not options.paths:
                 raise ValueError("需要非空输入路径和字符串发现模式")
+            if (type(options.case_timeout) not in (int, float) or not math.isfinite(options.case_timeout)
+                    or options.case_timeout <= 0):
+                raise ValueError("case_timeout 必须是有限的正数（秒）")
             if options.parallel_scope not in ("case", "file"):
                 raise ValueError("parallel_scope 必须是 case 或 file")
             if options.http_log not in ("full", "summary", "off"):
@@ -111,12 +122,12 @@ def run(options, *, stream=None):
                 raise ValueError("JSON 报告路径不能是输入测试文件")
         except (ValueError, TypeError, OSError, ImportError) as exc:
             report.exit_code = 2
-            report.issues.append(ErrorInfo("invalid_input", str(exc), scope="run"))
+            report.issues.append(ErrorInfo("invalid_input", str(exc), None, scope="run"))
             print(str(exc), file=stream)
         else:
             configure_http_logging(options.http_log)
             configure_logging(options.log_level, style=options.log_style, color=options.color)
-            if options.concurrent > 1 and files:
+            if files:
                 from xat._parallel import run_parallel
                 report = run_parallel(files, options, report=report, stream=stream)
             else:

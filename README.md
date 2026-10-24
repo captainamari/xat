@@ -123,7 +123,8 @@ class UserTests(BaseCase):
 ```text
 xatrun <目录或.py文件> [更多路径 ...] [-v] [-c N] [-p test*.py]
        [--log-level INFO] [--log-style standard|simple] [--color auto|always|never]
-       [--parallel-scope case|file] [--http-log full|summary|off] [--json-report result.json]
+       [--parallel-scope case|file] [--case-timeout 300]
+       [--http-log full|summary|off] [--json-report result.json]
 ```
 
 - 目录入口递归查找 `test*.py`，普通嵌套目录不要求 `__init__.py`；`-p` 可更改文件名模式。
@@ -140,20 +141,21 @@ xatrun <目录或.py文件> [更多路径 ...] [-v] [-c N] [-p test*.py]
 同一场景的多个请求按顺序写在该方法中，不让不同测试方法依赖执行顺序或共享 context。
 用例基类为 `BaseCase`；命令是 `xatrun`，实现位于 `xat/cli.py`。
 
-默认 `-c 1` 在当前进程串行执行。`-c N`（N > 1）默认最多同时运行 N 个测试方法，每个方法使用新的 Python 子进程，单文件多方法也会拆分调度。
+默认 `-c 1` 依次运行独立的方法进程；`-c N` 最多同时运行 N 个测试方法，单文件多方法也会拆分调度。
+每方法默认执行时限 **300 秒（5 分钟）**，可用 `--case-timeout 秒数` 调整。超过时限终止该方法进程，记 `TIMEOUT_ERROR`，继续其他方法。
 方法模式的类/模块 fixture 会在各任务中分别执行。需要同文件共享初始化时使用 `--parallel-scope file`，保留文件内串行。
 并发场景应使用独立的业务资源；Python 进程隔离不会隔离共同操作的数据库记录或账号。
 
 | 退出码 | 含义 |
 | --- | --- |
 | 0 | unittest 判定成功，允许跳过及 expectedFailure；实际数量看终端输出 |
-| 1 | 断言失败、脚本/网络异常、导入错误、fixture/清理失败或 unexpectedSuccess |
+| 1 | 断言失败、脚本/网络异常、执行超时、框架故障、导入/fixture/清理失败或 unexpectedSuccess |
 | 2 | 命令行参数或输入路径错误 |
 | 3 | 没有收集到用例 |
 | 130 | 用户中断执行 |
 
 串行逐例输出开始/结束、状态和耗时；并发按任务完成顺序输出日志/结果，默认每方法一块。最后分别列出成功、失败方法和执行备注，以及计数和退出码。
-运行中任务的日志会在该任务完成后显示。子进程异常退出也会判为失败，不会丢失失败后返回成功。
+并发运行中任务的日志会在该任务完成后显示。子进程异常退出也会判为失败，不会丢失失败后返回成功。
 详细并发边界和计数说明见 [xatrun 使用说明](docs/RUNNER.md)。
 
 ## 结构化结果与可选 HTTP 扩展
@@ -174,6 +176,7 @@ for case in result.cases:
 报告区分方法结果、fixture/导入错误和 worker 异常，保留主失败与清理错误；
 `complete=False` 表示结果不完整。用例结果统一为 `SUCCESS=0`、`ASSERT_ERROR=1`、`SCRIPT_ERROR=2`、`SYSTEM_ERROR=3`、`TIMEOUT_ERROR=4`，JSON v2 保存名称。
 业务通过断言判断预期；预期的 HTTP 403 或已正确捕获的异常均可判定 SUCCESS。参数错误是运行诊断，不作为 case 状态。
+`TIMEOUT_ERROR` 专指方法超过配置的执行时限；HTTP 请求本身抛出的超时异常若未被业务处理，属于 `SCRIPT_ERROR`。
 `request()` 仍返回原生 requests.Response；需要业务扩展时显式使用 `HttpClient`。
 完整模型、资源所有权、扩展示例和验证边界见 [结果与迁移说明](docs/RESULTS_HTTP_CLIENT.md)。
 

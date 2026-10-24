@@ -2,7 +2,6 @@
 import sys
 import time
 import unittest
-import requests
 
 from xat.result import CaseResult, CaseRunState, ErrorInfo
 from xat._console import case_context, case_start, case_end
@@ -25,8 +24,11 @@ class StructuredResult(unittest.TextTestResult):
         if not hasattr(test, "_xat_import_path"):
             self._case = CaseResult(test.id(), CaseRunState.SYSTEM_ERROR,
                                     getattr(test, "_xat_source_file", ""), execution="interrupted")
+            if hasattr(test, "_xat_run_id"):
+                self._case.case_run_id = test._xat_run_id
             self.report.cases.append(self._case)
             self._context_token = case_context.set((self._case.case_id, self._case.case_run_id))
+            self._publish("start")
             case_start(self.stream, self._case, test.shortDescription() if self._verbose else None)
 
     def stopTest(self, test):
@@ -36,6 +38,7 @@ class StructuredResult(unittest.TextTestResult):
                     self._case.state = CaseRunState.SYSTEM_ERROR
                     self._case.execution = "interrupted"
                 self._case.duration = time.perf_counter() - self._started
+                self._publish("stop")
                 case_end(self.stream, self._case)
         finally:
             if self._context_token is not None:
@@ -77,6 +80,7 @@ class StructuredResult(unittest.TextTestResult):
                 self._case.execution = "expected_failure" if event == "expected_failure" else "skipped"
         else:
             self.report.issues.append(info)
+        self._publish("event")
 
     def addSuccess(self, test):
         super().addSuccess(test)
@@ -90,7 +94,8 @@ class StructuredResult(unittest.TextTestResult):
 
     @staticmethod
     def _error_state(err):
-        return CaseRunState.TIMEOUT_ERROR if isinstance(err[1], (requests.Timeout, TimeoutError)) else CaseRunState.SCRIPT_ERROR
+        # HTTP/业务抛出的 TimeoutError 属于脚本异常；执行时限由父进程判断。
+        return CaseRunState.SCRIPT_ERROR
 
     def addError(self, test, err):
         super().addError(test, err)
@@ -116,6 +121,10 @@ class StructuredResult(unittest.TextTestResult):
             failure = issubclass(err[0], test.failureException)
             self._event(subtest, CaseRunState.ASSERT_ERROR if failure else self._error_state(err),
                         "assertion_failed" if failure else "script_error", "failure" if failure else "error", err=err)
+
+    def _publish(self, phase):
+        if getattr(self, "progress", None) is not None:
+            self.progress.update(self, phase)
 
     def update_counts(self):
         self.report.counts.update(tests=len(self.report.cases), failures=len(self.failures), errors=len(self.errors),

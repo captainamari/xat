@@ -6,6 +6,7 @@ import sys
 import unittest
 
 from xat._discovery import collect_files
+from xat._deadline import ProgressReporter
 from xat.log import configure_logging
 from xat._http_log import configure_http_logging
 from xat.runner import RunRequest, _execute_files
@@ -32,7 +33,8 @@ def main():
         return 0
     if mode not in ("case", "file"):
         raise ValueError("未知 worker 任务")
-    result = _execute_files([Path(path)], options, case_id=case_id if mode == "case" else None)
+    progress = ProgressReporter(report + ".progress", path, mode, case_id)
+    result = _execute_files([Path(path)], options, case_id=case_id if mode == "case" else None, progress=progress)
     result.write_json(report)
     return result.exit_code
 

@@ -128,7 +128,7 @@ class Case(BaseCase):
             states = {c.case_id.rsplit('.', 1)[-1]: c.state for c in result.cases}
             self.assertEqual(states, dict(test_success=CaseRunState.SUCCESS, test_expected_exception=CaseRunState.SUCCESS,
                                          test_assert=CaseRunState.ASSERT_ERROR, test_script=CaseRunState.SCRIPT_ERROR,
-                                         test_timeout=CaseRunState.TIMEOUT_ERROR, test_builtin_timeout=CaseRunState.TIMEOUT_ERROR))
+                                         test_timeout=CaseRunState.SCRIPT_ERROR, test_builtin_timeout=CaseRunState.SCRIPT_ERROR))
             self.assertEqual(len(result.successful_cases), 2)
             self.assertEqual(len(result.failed_cases), 4)
         self.assertEqual({s.name: s.value for s in CaseRunState},

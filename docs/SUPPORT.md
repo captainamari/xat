@@ -7,7 +7,7 @@
 | Python | 声明最低 3.11；已执行的版本和环境见实现记录，其他环境未宣称验证 |
 | HTTP | 使用 requests；请求体和响应体保持业务自己的格式 |
 | 用例 | CLI 仅收集当前模块定义的 BaseCase 子类（含间接继承）；支持 setup/teardown 及原生 setUp/tearDown |
-| 执行 | 默认当前进程串行；-c N 默认按方法启用独立子进程并发，file 模式保留文件内串行；多目录/文件入口按规范化绝对路径统一去重 |
+| 执行 | 默认串行 worker；-c N 默认按方法启用独立子进程并发，file 模式保留文件内串行；多目录/文件入口按规范化绝对路径统一去重 |
 | 判定 | 使用 unittest 原生结果，保留跳过、subTest、预期失败和清理错误语义 |
 | 输出 | 逐例开始/结束、分类用例清单、unittest traceback；HTTP 默认 INFO 展示请求与响应，可用 --http-log full/summary/off 调整 |
 | 上下文 | 每方法独立 CaseContext；get_global 按环境变量、上下文、默认值读取 |
@@ -45,4 +45,5 @@ expectedFailure 不计入失败，unexpectedSuccess 判为失败。没有用例�
 
 结果统一为 CaseRunState 五种定义；JSON 报告升级为 v2。参数错误等作为运行诊断，不增加 case 状态。详见 [运行器](RUNNER.md) 和 [结果与 HTTP 客户端](RESULTS_HTTP_CLIENT.md)。
 
-不提供数据驱动、自动重试或单任务强制超时；Ctrl+C 强制回收子进程，不保证外部业务资源清理。原 request 与可选 HttpClient 的响应/异常语义保持不变。
+每方法默认 300 秒时限，可用 --case-timeout 调整；父进程监督并终止超时 worker，记录 TIMEOUT_ERROR。网络/业务自身抛出的超时异常未处理时归 SCRIPT_ERROR。
+不提供数据驱动或自动重试；方法超时和 Ctrl+C 强制回收子进程，不保证外部业务资源清理。原 request 与可选 HttpClient 的响应/异常语义保持不变。

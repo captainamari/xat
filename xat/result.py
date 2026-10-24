@@ -194,7 +194,7 @@ class RunResult:
                               source_file=string(value["source_file"]), duration=duration(value["duration"]),
                               issues=[issue(i) for i in sequence(value["issues"])],
                               case_run_id=string(value["case_run_id"]), execution=string(value["execution"]))
-            if case.execution not in ("completed", "skipped", "expected_failure", "interrupted"):
+            if case.execution not in ("completed", "skipped", "expected_failure", "interrupted", "timed_out"):
                 raise ValueError("无效的执行备注")
             if (case.state is None) != (case.execution in ("skipped", "expected_failure")):
                 raise ValueError("执行备注与结果不一致")
@@ -213,6 +213,9 @@ class RunResult:
                     raise ValueError("执行备注与事件明细不一致")
             if case.execution == "interrupted" and (result.complete or case.state != CaseRunState.SYSTEM_ERROR):
                 raise ValueError("中断不能标记为完整或成功结果")
+            if case.execution == "timed_out" and (result.complete or case.state != CaseRunState.TIMEOUT_ERROR
+                    or not any(i.code == "case_timeout" and i.state == CaseRunState.TIMEOUT_ERROR for i in case.issues)):
+                raise ValueError("超时执行备注与结果不一致")
             result.cases.append(case)
         ids = [(c.source_file, c.case_id) for c in result.cases]
         if len(set(ids)) != len(ids) or len({c.case_run_id for c in result.cases}) != len(ids):

@@ -17,7 +17,7 @@ for case in result.cases:
 print("成功", len(result.successful_cases), "失败", len(result.failed_cases))
 ```
 
-RunRequest 支持 paths/concurrent/parallel_scope/pattern/verbose/log_level/log_style/color/http_log/json_report。parallel_scope 默认 case，file 为兼容模式。run() 返回结果，不调用 sys.exit。stream= 控制运行结果和汇总输出，不重定向业务 print 或 xat 日志。串行重复调用遵循 Python 模块缓存；并发 worker 是新解释器。
+RunRequest 支持 paths/concurrent/parallel_scope/case_timeout/pattern/verbose/log_level/log_style/color/http_log/json_report。parallel_scope 默认 case，file 为兼容模式。run() 返回结果，不调用 sys.exit。case_timeout 默认为 300 秒。串行和并发均使用独立 worker；stream= 接收运行结果、汇总以及 worker 的 stdout/stderr，串行实时转发、并发按任务完成后输出。
 
 ## 2. 五种用例结果
 
@@ -29,17 +29,17 @@ RunRequest 支持 paths/concurrent/parallel_scope/pattern/verbose/log_level/log_
 | ASSERT_ERROR | 1 | 断言失败 |
 | SCRIPT_ERROR | 2 | 脚本异常 |
 | SYSTEM_ERROR | 3 | 框架/worker 执行异常 |
-| TIMEOUT_ERROR | 4 | 未被处理的超时异常 |
+| TIMEOUT_ERROR | 4 | 方法超过 case_timeout 执行时限 |
 
 判断 SUCCESS 时不要写 `if case.state`：SUCCESS 的整数值为 0，应使用 `case.state == CaseRunState.SUCCESS`。
 
-CaseResult 包含 case_id、state、source_file、duration、issues、case_run_id、execution。execution 是执行备注：正常完成为 completed；skip/expectedFailure 分别为 skipped/expected_failure 且 state=null，不计成功；中断为 interrupted 且 state=SYSTEM_ERROR。unexpectedSuccess 是 ASSERT_ERROR。正常完成包含执行完成后得到失败结果的情况。
+CaseResult 包含 case_id、state、source_file、duration、issues、case_run_id、execution。execution 是执行备注：正常完成为 completed；skip/expectedFailure 分别为 skipped/expected_failure 且 state=null，不计成功；中断为 interrupted 且 state=SYSTEM_ERROR；执行超时为 timed_out 且 state=TIMEOUT_ERROR、complete=false。unexpectedSuccess 是 ASSERT_ERROR。正常完成包含执行完成后得到失败结果的情况。
 
-ErrorInfo 保存 code、message、state、exception_type、traceback、target、scope、source_file、event。scope 区分 case/subtest/fixture/import/worker/run；event 仅保留 unittest 回调事件，用于诊断计数。主断言和清理错误都会保留；多错误的主分类优先级为 SYSTEM_ERROR > TIMEOUT_ERROR > SCRIPT_ERROR > ASSERT_ERROR。
+ErrorInfo 保存 code、message、state、exception_type、traceback、target、scope、source_file、event。scope 区分 case/subtest/fixture/import/worker/run；event 保留 unittest 回调事件及框架执行超时的 error 事件，用于诊断计数。主断言和清理错误都会保留；多错误的主分类优先级为 SYSTEM_ERROR > TIMEOUT_ERROR > SCRIPT_ERROR > ASSERT_ERROR。
 
 RunResult 保存 files、cases、issues、run_id、counts、complete、duration 和 exit_code，不再定义 RunStatus。参数/路径错误没有 case，作为运行事件报告并退出 2。未收集到用例退出 3；中断退出 130。报告写入失败会影响命令退出，不会篡改已经通过的方法结果。
 
-`successful_cases` / `failed_cases` 是方法明细清单。`file_states` 是文件汇总视图：只有文件内方法全部通过且加载/fixture 无错才为 SUCCESS；有失败时采用对应分类，无方法或只有/含跳过备注时为 null，不记文件成功。counts.tests 等于方法明细数量；导入失败不计作测试方法。counts.collected 包含发现的候选方法和导入错误占位，用于兼容空发现与 fixture 阻塞的退出语义。failures/errors/skipped/expected_failures/unexpected_successes 是 unittest 事件计数，worker_errors 是子进程异常任务数，都不能直接相加当成失败方法数。
+`successful_cases` / `failed_cases` 是方法明细清单。`file_states` 是文件汇总视图：只有文件内方法全部通过且加载/fixture 无错才为 SUCCESS；有失败时采用对应分类，无方法或只有/含跳过备注时为 null，不记文件成功。counts.tests 等于方法明细数量；导入失败不计作测试方法。counts.collected 包含发现的候选方法和导入错误占位，用于兼容空发现与 fixture 阻塞的退出语义。failures/errors/skipped/expected_failures/unexpected_successes 是 unittest 事件计数，worker_errors 是子进程异常任务数（方法超时计入 errors，不再重复记 worker_errors），都不能直接相加当成失败方法数。
 
 fixture 失败发生在方法执行之前时，只保留 fixture 事件，不制造成功方法。已知方法的 worker 崩溃则有 SYSTEM_ERROR 方法结果，complete=false；尚在发现阶段则只有文件诊断。
 
@@ -106,6 +106,7 @@ elapsed 保留 requests 的响应头计时语义，不代表完整流下载时�
 默认 timeout=10、不跟随重定向、不增加自动重试；可显式覆盖。
 timeout 沿用 requests 连接/读取超时语义，不是整个请求的绝对截止时间。
 网络异常原样抛出，HTTP 4xx/5xx 原样返回；raise_for_status 仍需显式调用。
+HTTP timeout 与 case_timeout 是两层设置：前者限制 requests 连接/读取，未处理时记 SCRIPT_ERROR；后者由父进程限制方法执行，超限才记 TIMEOUT_ERROR。预期的网络异常若被业务正确捕获则 SUCCESS。
 默认 HTTP 日志会为展示尝试解析已缓存响应体，但不改变响应对象和 json() 行为，也不消费流。详见 [执行日志](EXECUTION_LOGGING.md)。
 
 ## 5. 业务扩展与资源所有权
