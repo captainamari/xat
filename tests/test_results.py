@@ -12,7 +12,7 @@ import textwrap
 import time
 import unittest
 
-from xat import CaseStatus, RunRequest, RunResult, RunStatus, run
+from xat import CaseRunState, RunRequest, RunResult, run
 
 
 class ResultTests(unittest.TestCase):
@@ -48,13 +48,13 @@ class ResultTests(unittest.TestCase):
         for concurrent in (1, 2):
             with self.subTest(concurrent=concurrent):
                 report, _ = self.execute(concurrent)
-                self.assertEqual(report.status, RunStatus.FAILED)
+                self.assertEqual(report.exit_code, 1)
                 self.assertTrue(report.complete)
                 self.assertEqual(report.counts["tests"], 1)
                 self.assertEqual(report.counts["failures"], 1)
                 self.assertEqual(report.counts["errors"], 1)
                 case, = report.cases
-                self.assertEqual(case.status, CaseStatus.ERROR)
+                self.assertEqual(case.state, CaseRunState.SCRIPT_ERROR)
                 self.assertEqual([i.code for i in case.issues], ["assertion_failed", "script_error"])
                 self.assertIn("business defect", case.issues[0].traceback)
                 self.assertIn("ZeroDivisionError", case.issues[1].traceback)
@@ -79,10 +79,10 @@ class ResultTests(unittest.TestCase):
         snapshots = []
         for concurrent in (1, 2):
             report, _ = self.execute(concurrent)
-            states = {c.case_id.rsplit('.', 1)[-1]: c.status for c in report.cases}
-            self.assertEqual(states, dict(test_pass='passed', test_skip='skipped',
-                                         test_expected='expected_failure', test_unexpected='unexpected_success',
-                                         test_sub='failed'))
+            states = {c.case_id.rsplit('.', 1)[-1]: (c.state.name if c.state is not None else c.execution) for c in report.cases}
+            self.assertEqual(states, dict(test_pass='SUCCESS', test_skip='skipped',
+                                         test_expected='expected_failure', test_unexpected='ASSERT_ERROR',
+                                         test_sub='ASSERT_ERROR'))
             sub = next(c for c in report.cases if c.case_id.endswith('test_sub'))
             self.assertEqual([i.scope for i in sub.issues], ['subtest', 'subtest'])
             self.assertEqual(report.counts['skipped'], 2)
@@ -108,7 +108,7 @@ class ResultTests(unittest.TestCase):
     def test_all_skips_and_empty_suite_keep_exit_codes(self):
         for concurrent in (1, 2):
             empty, _ = self.execute(concurrent)
-            self.assertEqual(empty.status, RunStatus.NO_TESTS)
+            self.assertEqual(empty.exit_code, 3)
         self.write('test_skip.py', '''
             import unittest
             from xat import BaseCase
@@ -119,7 +119,7 @@ class ResultTests(unittest.TestCase):
         for concurrent in (1, 2):
             report, _ = self.execute(concurrent)
             self.assertEqual(report.exit_code, 0)
-            self.assertFalse(any(c.status == CaseStatus.PASSED for c in report.cases))
+            self.assertFalse(any(c.state == CaseRunState.SUCCESS for c in report.cases))
 
     def test_worker_crash_preserves_other_results_and_marks_incomplete(self):
         self.write('test_bad.py', 'import os; os._exit(7)')
@@ -128,7 +128,7 @@ class ResultTests(unittest.TestCase):
         self.assertFalse(report.complete)
         self.assertEqual(report.counts['worker_errors'], 1)
         self.assertEqual(len(report.cases), 1)
-        self.assertEqual(report.cases[0].status, CaseStatus.PASSED)
+        self.assertEqual(report.cases[0].state, CaseRunState.SUCCESS)
 
     def test_corrupt_worker_report_is_failure(self):
         self.write('test_corrupt.py', '''
@@ -157,7 +157,7 @@ class ResultTests(unittest.TestCase):
         self.assertNotEqual(first.run_id, second.run_id)
         self.assertNotEqual(first.cases[0].case_run_id, second.cases[0].case_run_id)
         invalid = run(RunRequest(self.folder, concurrent=0), stream=io.StringIO())
-        self.assertEqual(invalid.status, RunStatus.INVALID_INPUT)
+        self.assertEqual(invalid.exit_code, 2)
         self.assertEqual(invalid.exit_code, 2)
         self.assertEqual(invalid.cases, [])
 
@@ -173,14 +173,14 @@ class ResultTests(unittest.TestCase):
         self.write('test_ok.py', 'from xat import BaseCase\nclass Case(BaseCase):\n def test_ok(self): pass\n')
         report = run(RunRequest(self.folder, json_report=self.folder / 'missing' / 'result.json'), stream=io.StringIO())
         self.assertEqual(report.exit_code, 1)
-        self.assertEqual(report.cases[0].status, CaseStatus.PASSED)
+        self.assertEqual(report.cases[0].state, CaseRunState.SUCCESS)
         self.assertEqual(report.issues[-1].code, 'report_write_error')
 
     def test_invalid_path_replaces_previous_report_with_error(self):
         target = self.folder / 'invalid.json'
         target.write_text('{"old_success": true}')
         report, _ = self.execute(paths=[self.folder / 'missing.py'], report=target)
-        self.assertEqual(report.status, RunStatus.INVALID_INPUT)
+        self.assertEqual(report.exit_code, 2)
         self.assertEqual(report.exit_code, 2)
         self.assertEqual(report.cases, [])
 
@@ -189,9 +189,9 @@ class ResultTests(unittest.TestCase):
         result, _ = self.execute()
         data = result.to_dict()
         self.assertEqual(RunResult.from_dict(data).to_dict(), data)
-        mutations = [lambda d: d.update(schema_version=2), lambda d: d.update(complete='yes'),
+        mutations = [lambda d: d.update(schema_version=1), lambda d: d.update(complete='yes'),
                      lambda d: d['counts'].update(tests=True), lambda d: d.update(duration=float('nan')),
-                     lambda d: d.update(exit_code=1), lambda d: d['cases'][0].update(status='bad')]
+                     lambda d: d.update(exit_code=1), lambda d: d['cases'][0].update(state='bad')]
         for mutate in mutations:
             bad = copy.deepcopy(data)
             mutate(bad)
@@ -224,7 +224,7 @@ class ResultTests(unittest.TestCase):
                 self.assertEqual(process.returncode, 130, stderr)
                 report = RunResult.from_dict(json.loads(output.read_text()))
                 self.assertFalse(report.complete)
-                self.assertEqual(report.status, RunStatus.INTERRUPTED)
+                self.assertEqual(report.exit_code, 130)
             finally:
                 if process.poll() is None:
                     process.kill()

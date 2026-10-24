@@ -63,7 +63,7 @@ def test_profile(self):
 
 业务目录可放在单独仓库。先在同一 Python 环境中安装 xat，再执行 `xatrun 路径 -v`。
 可传多个路径，例如 `xatrun orders users/test_login.py -c 4 -v`。默认串行，`-c` 大于 1 时按文件并发；
-每个文件独立进程，文件内 fixture 和测试方法仍按 unittest 顺序执行。升级旧版本后需重新安装以更新命令入口。
+默认每个测试方法独立进程，类/模块 fixture 会随各任务分别执行；`--parallel-scope file` 保留文件内串行。升级后需重新安装。
 递归发现普通目录无需 `__init__.py`。若使用 `from .helper import ...`，则将相关目录声明为标准 Python 包，保留 `__init__.py`。
 普通目录中的独立脚本按绝对路径生成独立模块名，不依赖当前工作目录来导入同目录工具；需要共享代码时采用上述包结构。
 默认文件名匹配 `test*.py`，类继承 `BaseCase`，方法名以 `test_` 开头。支持间接继承及继承的测试方法。
@@ -114,12 +114,13 @@ python -m unittest discover -s demo -t . -v
 需要嵌套 JSON 点访问时显式使用 `JsonView(response.json())`；发送包装后的请求体时传 `json=body.to_raw()`。
 JSON 字段名称、日志样式和旧脚本迁移见 [0.3.0 说明](NAMING_JSON_LOGGING.md)。
 
-并发脚本不要依赖其他文件先执行，也不要假定模块全局变量、缓存或 Session 跨文件共享。
+并发脚本不要依赖其他方法先执行，也不要假定模块全局变量、缓存或 Session 跨方法共享。
+0.6.0 默认方法级调度；需要同文件共享 fixture 时显式指定 `--parallel-scope file`。
 账号、订单等可修改业务资源应独立准备与清理；需要全套串行共享流程时继续使用默认 `-c 1`。
 命令迁移和完整结果说明见 [xatrun 使用说明](RUNNER.md)。
 
 ## 可选的统一运行与 HTTP 扩展
 
-0.5.0 可使用 RunRequest/run 获取结构化结果，或用 --json-report 保存报告。
+可使用 RunRequest/run 获取结构化结果，或用 --json-report 保存 JSON v2 报告；结果使用 CaseRunState 五种定义。
 现有 request 保持原生响应；需要集中准备请求或扩展业务响应时，显式使用 HttpClient。
 用法与 Session/流式响应的关闭职责见 [结果与 HTTP 客户端](RESULTS_HTTP_CLIENT.md)。

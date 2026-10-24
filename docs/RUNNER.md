@@ -1,129 +1,116 @@
-# 0.4.0：xatrun 与文件级并发
+# xatrun：方法级调度与执行结果（0.6.0）
 
-## 快速使用
+一个 `test_*` 方法是一条独立场景，也是结果统计的最小单位。一个文件可以组织多个类和多个方法，文件数量不等于用例数量。
+
+## 命令与调度粒度
 
 ```bash
-# 升级后安装新入口
-python -m pip install -e .
+# 默认串行，执行所有已发现的方法
+xatrun tests -v
 
-xatrun demo/test.py -v
-xatrun demo -c 4 -v
-xatrun tests/orders tests/users/test_login.py -c 4 -v
-python -m xat demo -c 4 -v
+# 默认按方法并发：同一个文件有 20 个方法，也最多同时执行 4 个方法
+xatrun test_order.py -c 4 -v
+
+# 8 是最大同时执行的方法数；4 只是示例，不是框架上限
+xatrun tests/orders tests/users -c 8
+
+# 兼容模式：按文件并发，同文件方法串行，保留共享类/模块 fixture
+xatrun tests -c 4 --parallel-scope file
+
+python -m xat tests -c 4 --json-report result.json
 ```
 
-示例依赖本地服务，请先在另一个终端执行 `python -m demo.server`。
-命令由原来的 `xat run PATH` 调整为 `xatrun PATH`，`python -m xat run PATH` 调整为 `python -m xat PATH`。
-不保留旧入口别名。项目和导入包名仍是 xat，公开 Python API 不变。
-
-| 参数 | 行为 |
+| 参数 | 含义 |
 | --- | --- |
-| 一个或多个路径 | 文件或目录均可，所有路径先验证，再收集执行 |
-| `-c N` / `--concurrent N` | 正整数，默认 1；最大同时执行文件数 |
-| `-v` / `--verbose` | 在逐例边界中增加 shortDescription 场景说明 |
-| `-p PATTERN` / `--pattern PATTERN` | 目录扫描模式，默认 test*.py；显式文件不受模式限制 |
+| 文件/目录，可多个 | 先验证全部输入；按规范化绝对路径去重 |
+| `-c N` / `--concurrent N` | 正整数，默认 1；限制同时执行任务数，没有固定的 4 上限 |
+| `--parallel-scope case` | 默认；每个测试方法一个进程任务 |
+| `--parallel-scope file` | 每个文件一个进程任务，文件内串行 |
+| `--case-timeout 秒数` | 每方法执行时限，默认 300（5 分钟）；必须为有限正数 |
+| `-v` | 逐方法边界中显示场景说明 |
+| `-p PATTERN` | 目录发现模式，默认 `test*.py`；显式文件不受限制 |
 | `--log-level` | DEBUG/INFO/WARNING/ERROR/CRITICAL，默认 INFO |
-| `--log-style` | standard/simple，默认 standard |
-| `--color` | auto/always/never，默认 auto |
-| `--http-log` | full/summary/off，默认 full（0.5.0） |
+| `--log-style` / `--color` | standard/simple；auto/always/never |
+| `--http-log` | full/summary/off，默认 full |
+| `--json-report PATH` | 保存 schema_version=2 的结构化结果 |
 
-## 发现与执行粒度
+`-c 1` 依次执行独立 worker；`-c N` 最多同时执行 N 个 worker。串行也采用进程隔离，使业务卡死时父进程仍能实施时限。默认每方法一个任务；文件兼容模式每文件一个任务。并发模式不保证方法的完成顺序，场景必须独立。
 
-只执行当前文件定义的 BaseCase 子类中的 test_* 方法，支持间接继承及继承的测试方法。
-目录递归扫描、符号链接循环检测和包内相对导入沿用已有规则。
-多个入口之间也按 Path.resolve() 后的绝对路径去重；同一文件经目录、文件路径、符号链接重复传入，只执行一次。
-去重只在本次命令内有效，下次运行仍会重新执行。
+## 发现、隔离和 fixture
 
-- `-c 1`：当前进程串行执行，沿用原有 unittest suite 和日志方式。
-- `-c N`（N > 1）：以整个测试文件作为任务；同一文件内的多个类和方法仍串行运行。
-- `xatrun test_order.py -c 4` 只有一个文件任务，不会把其中的方法拆成四份。
-- 每个文件启动新的 Python 解释器，由子进程导入模块、构造用例并执行，不跨进程序列化 TestCase、上下文或 Session。
-- 每个文件的模块/class fixture 按 unittest 的标准作用范围运行；module/class skip、setup 失败、teardown 和 addCleanup 结果都保留。
-- 导入失败计入该文件的 unittest 错误，其他正常文件继续执行。子进程崩溃记为执行进程失败，其他文件仍可完成。
+目录递归、包内相对导入、同名普通目录文件和继承测试方法仍受支持。仅收集当前模块定义的 BaseCase 子类；导入的基类和同一类的重复别名不会重复执行。只收集 `test_*`，不回退到 runTest。
 
-实际调度使用标准库 ThreadPoolExecutor 限制同时启动的 Python 子进程数；线程只管理子进程，不运行业务用例。
-每个文件使用新进程，避免复用进程带入上一个文件的模块、环境变量修改或缓存。
-无需 multiprocessing 的 fork 状态继承和动态测试类 pickle，也不连接远程执行引擎。
+方法模式先在隔离子进程中导入文件并收集方法身份，再按“文件路径＋类＋方法”启动新解释器执行。发现阶段不执行 setup、测试方法或 teardown；测试对象构造与模块导入应保持无业务副作用。执行 worker 只构造被选中的方法实例。清单和实际方法发生变化时明确报系统错误，不静默执行别的方法。
 
-## 并发隔离与清理
+父进程不导入业务测试模块，不序列化 TestCase、Session 或 context。线程池只管理子进程；执行方法始终在子进程中。每条方法任务有独立模块状态、缓存和连接，每条方法正常调用自己的 setup/teardown/addCleanup。
 
-不同文件不共享 Python 模块变量、memoize 缓存或 Session。启动时继承父进程的环境变量和工作目录，
-用户选择的日志选项在每个文件导入前配置。普通目录中同名文件仍可执行；包内公共函数按正常相对导入使用。
-串行和并发模式都要求测试不依赖跨文件执行顺序。
+**方法模式下 setUpModule/setUpClass 及其 teardown 会随各方法任务分别执行。** 若它们准备资源开销较大，或旧代码依赖同文件多个方法共享状态，选择 `--parallel-scope file`；该模式不进行额外的方法发现进程，文件内 fixture 保持原有作用范围。
 
-进程隔离不等于业务数据隔离：多个文件若修改同一账号、订单或配置，仍可能互相影响。
-适合并发的场景各自准备资源并登记清理；存在共享外部状态的回归使用串行模式或由业务自行协调。
-框架不自动加锁业务资源、不自动重试失败用例。
+方法模式需要在发现和各执行进程中重复导入模块；导入期 print/日志只在执行阶段展示，发现失败时会展示其诊断输出。不要在模块顶层执行有业务副作用的请求或分配资源，应放到 setup 并登记清理。全局环境、账号或数据库记录不会因 Python 进程隔离而自动隔离。
 
-普通断言、异常、setup/teardown 失败仍由 unittest 管理清理。Ctrl+C 会停止排队任务、终止并回收运行器创建的活动子进程，返回 130；
-强制终止不保证子进程的 teardown/addCleanup 执行。业务脚本自行创建的后台进程不在本轮进程树管理范围内。
-暂不提供单文件超时，长期阻塞的文件需用户中断或由外部任务系统限制执行时长。
+## 结果只反映用例执行
 
-## 输出与判定
+业务编写断言，框架不根据 HTTP 状态码或响应里的 code 自行判定业务成功。请求返回预期的 400/403/500 且断言通过，或预期异常被 assertRaises 正确捕获，都属于 SUCCESS。
 
-串行输出保持原样。并发时每个子进程的 stdout、stderr 和日志写入临时文件，完成后由父进程整块输出到 stderr，
-以绝对文件路径作为标题；按完成顺序展示，不等待最早提交的文件。运行中的文件不会实时输出日志。
-临时日志和 worker 结果在运行结束时清理；0.5.0 可用 `--json-report` 另存完整结构化报告。
-颜色 auto 根据父进程终端判断，仍遵循 NO_COLOR 和 TERM=dumb；重定向时默认纯文本。
+| CaseRunState | 数值 | 来源 |
+| --- | ---: | --- |
+| SUCCESS | 0 | 方法及其 setup/teardown/cleanup 正常通过 |
+| ASSERT_ERROR | 1 | 未通过的断言（含清理中的断言） |
+| SCRIPT_ERROR | 2 | 未处理的脚本异常 |
+| SYSTEM_ERROR | 3 | worker 崩溃、任务结果损坏/不匹配、执行中断等框架执行问题 |
+| TIMEOUT_ERROR | 4 | 方法执行超过配置的时限（默认 300 秒） |
 
-末尾输出总文件数、墙钟耗时及以下计数：
+这些名称与数值采用参考 `caserun.py`，对外日志/JSON 展示名称。SCRIPT_ERROR 是框架正常捕获的 Python 脚本异常，不代表基类漏接。未处理的 requests.Timeout / TimeoutError 也属于脚本异常；被 assertRaises 等业务逻辑正确捕获则成功。SYSTEM_ERROR 表示框架执行故障，例如 worker 异常退出、报告损坏或框架代码自身报错，不以 HTTP 业务响应作判断。
 
-| 字段 | 含义 |
+一个文件正常完成且其中方法全部通过、文件导入及类/模块 fixture 未报错，整体运行成功。一个方法有多个错误，保留全部原因与 traceback；主分类优先级为 SYSTEM_ERROR、TIMEOUT_ERROR、SCRIPT_ERROR、ASSERT_ERROR。类/模块 fixture 或导入错误单列为运行级事件，不能冒充某个没有执行的方法成功。
+
+保留标准 unittest 特殊行为：skip/expectedFailure 是执行备注，`state=null`，不计入成功或失败方法清单；unexpectedSuccess 按 ASSERT_ERROR 记录。只有这些备注时仍沿用 unittest 的退出 0，但成功方法数为 0。测试预期业务异常应使用明确断言/assertRaises，不应使用 expectedFailure 替代业务断言。
+
+## 每方法 5 分钟时限
+
+```bash
+xatrun tests -c 4                       # 每方法默认 300 秒
+xatrun tests -c 4 --case-timeout 600    # 每方法最多 10 分钟
+```
+
+Python API 使用 `RunRequest(..., case_timeout=300)`。时限必须是有限正数，不能用 0/负数/NaN/无穷大绕过。只由 xatrun/run 的父进程实施；直接运行原生 unittest 或脚本 main 不会自动获得该监督能力。
+
+- 默认 case 模式：从选定方法准备进入 unittest suite 开始，到该方法的 setup、test、teardown、cleanup 以及所属类/模块 fixture 完成为止。排队、解释器启动、模块导入和发现不计入方法时限。
+- file 兼容模式：每个 startTest 到 stopTest（含该方法 setup/test/teardown/cleanup）独立计时；共享的类/模块 fixture 不计入某一个方法。需要约束这些 fixture 时使用默认 case 模式。
+- 父进程约每 20ms 检查原子进度快照，超过时限强制终止并回收 worker。普通 Python 死循环和持有 GIL 的阻塞代码都不能靠捕获异常绕过时限。进程终止时间仍受 OS 调度影响，不能保证微秒级精度；正常退出后也核对实际耗时，避免刚好落在两次检查之间的超限被算成功。
+- 默认方法模式继续执行其他方法；文件模式终止共享进程，保留已完成方法及超时方法结果，该文件后续方法不重放、不伪造成功，其他文件继续。
+- 超时方法记 TIMEOUT_ERROR，execution=timed_out，保留 run_id、已记录的断言/异常和时限原因，退出 1；complete=false 明确表示该任务未正常完成。强杀不保证 teardown/cleanup 执行，超时后的外部业务资源应由业务提供兜底清理。
+
+## 汇总、日志与异常
+
+最终分别列出成功方法、失败方法、执行备注，输出完整方法名、文件、运行 ID、耗时和失败原因。文件是组织入口，方法才是成功/失败统计单位。一个文件 6 个方法、5 成功 1 失败，汇总就是 5 成功 1 失败，命令退出 1。另列文件汇总，只有文件内方法全部通过且加载/fixture 无错才显示文件 SUCCESS；文件数量不会混入方法计数。
+
+并发日志按任务完成后成块输出：默认每个方法一块；file 模式每个文件一块。运行中任务的日志暂存在临时文件中，完成后输出；最终结果清单只由父进程输出一次。串行实时输出。完整日志格式见 [执行日志](EXECUTION_LOGGING.md)。
+
+已知方法的 worker 崩溃或报告无法验证时，保留该方法身份并记录 SYSTEM_ERROR，其他方法继续执行；发现进程崩溃时尚不知道方法清单，只记录文件级系统错误。两者均 `complete=false`。Ctrl+C 停止排队任务、终止并回收活动 worker，已知而未返回的方法标记系统错误/中断备注，退出 130。强杀不保证业务 cleanup，也无法保证 CASE END 日志。
+
+| 进程退出码 | 含义（不是 CaseRunState 数值） |
 | --- | --- |
-| tests | 各文件 unittest testsRun 之和 |
-| failures / errors | 断言失败/异常事件数，包含 fixture、subTest、清理错误 |
-| skipped | unittest 跳过事件数，包括跳过的子测试及类 fixture |
-| expected_failures / unexpected_successes | 预期失败/意外成功事件数 |
-| worker_errors | 子进程异常退出、启动失败或未能返回有效结果的文件任务数 |
-
-这些是 unittest 的原生事件计数，不能简单相加当成方法总数。例如，一个方法可能同时产生主断言失败和清理失败；
-setUpClass 失败时 tests 可以是 0 而 errors 为 1。崩溃文件没有完整报告时不推断其方法结果，worker_errors 会明确标记统计不完整。
-文件总数是去重后候选文件数，可能包含没有 BaseCase 的文件；不输出通过率百分比。
-
-| 退出码 | 含义 |
-| --- | --- |
-| 0 | unittest 判定成功，允许 skip 和 expectedFailure |
-| 1 | failures/errors/unexpectedSuccess 或执行进程失败 |
-| 2 | 参数/路径错误，包括非法并发数 |
-| 3 | 全部文件都未收集到用例，或目录没有匹配文件 |
+| 0 | 执行没有失败；可以包含 skip/expectedFailure 备注 |
+| 1 | 方法失败，或加载、fixture、worker、报告写入等错误 |
+| 2 | 命令参数/输入路径错误，未产生 case 结果 |
+| 3 | 未收集到用例 |
 | 130 | 用户中断 |
 
-是否收集到用例与 testsRun 分开判断：类 fixture 跳过导致 testsRun=0 时，仍按 unittest 返回成功；类 fixture 失败则返回 1。
+报告的 `counts.tests` 是方法结果数，不再将导入错误占位当作方法。其他 unittest 事件计数保留为诊断信息，不能直接相加作为方法总数。例如一个方法既断言失败又 cleanup 失败，只算一个失败方法。详情见 [结果模型](RESULTS_HTTP_CLIENT.md)。
 
-## 参考附件的采用范围
+## 与参考实现的关系和迁移
 
-参考的是本轮提供的 `xautotestrun(1).py`：保留默认并发 1、按文件分配进程、多路径输入和汇总结果的思路。
-实现改为本地独立 Python 子进程和标准 unittest 结果。参考实现捕获执行异常后可能返回空结果，
-本轮明确把缺失报告或异常退出记为失败，避免错误被汇总成成功。
-不迁入平台登录、Git 仓库元信息注入、路由、远程状态枚举、CSV/JSON 数据驱动或方法筛选功能。
+参考 `xautotestrun(1).py` 使用进程池调度“文件＋上下文”，之后按方法汇总结果。0.6.0 按本项目需求进一步将默认调度拆到方法；不迁入平台登录、Git 元信息、远程路由或数据驱动。
 
-## 验证记录
+0.4/0.5 的 `-c N` 是文件级，升级后默认是方法级。依赖原行为的命令追加 `--parallel-scope file`。0.5 的 CaseStatus/RunStatus 与 JSON v1 被五种 CaseRunState 和 JSON v2 替代；业务 case 和 request 的接口无需改动，报告消费者需按 [迁移说明](RESULTS_HTTP_CLIENT.md) 更新。
 
-验证日期：2026-10-23。环境：Linux / Python 3.12.14 / requests 2.34.2。
+## 本轮验证
 
-- 源码环境 80 项通过、无跳过：继承 65 项，新增 15 项并发专项验证；原业务 demo 回归也扩展了并发模式。
-- 构建 xat-0.4.0 wheel 独立安装，将 tests/demo 复制到仓库外、清除 PYTHONPATH 后，80 项再次通过、无跳过。
-- 用不同文件间的启动握手和时间区间证实任务确实重叠执行，最大并发为设定的 2；3 个文件使用 3 个不同进程，同文件内方法保持顺序。
-- 验证了跨文件模块状态隔离、fixture 执行、重叠路径/符号链接去重、显式文件/自定义模式、多入口预验证，以及空用例退出 3。
-- 验证了导入失败、断言/异常/清理失败、subTest 跳过、expectedFailure/unexpectedSuccess、类 fixture 在 testsRun=0 时的结果语义。
-- 子进程 os._exit(7) 被记为 worker_errors=1，其他文件完成且整体退出 1；Ctrl+C 返回 130，活动子进程回收，排队任务未启动。
-- 并发 stdout/stderr/日志按文件成块输出，级别和样式在导入前生效；重定向默认不带 ANSI，强制颜色及实际 PTY 自动颜色验证通过。
-- wheel 中 xat 源码与工作树一致；安装后的命令为 xatrun。文档相对链接、Python 3.11 语法解析和 diff 空白检查通过。
+2026-10-24：Linux / Python 3.12.14 / requests 2.34.2。源码与独立安装的 xat-0.6.0 wheel 各 135 项测试通过，无跳过；安装包测试将 tests/demo 放在仓库外并清除 PYTHONPATH。其中 111 项既有回归按新结果协议/显式文件模式迁移，新增 12 项方法调度与结果专项测试，另有 12 项执行时限专项测试。
 
-| 独立安装后的业务验证 | 结果 |
-| --- | --- |
-| `xatrun demo -v` | 10 个场景通过，退出 0，订单清空 |
-| `xatrun demo -c 3 -v` | 10 个场景通过，退出 0，订单清空 |
-| `xatrun demo demo/test.py -c 2 -v` | 仍为 10 个场景，无重复执行，退出 0，订单清空 |
-| 错误总价服务下上述三种入口 | 均检出失败并退出 1，订单清空 |
-| `xatrun demo/test_support.py -v --log-level DEBUG --log-style simple --color always` | JSON/缓存/日志正常，正常服务退出 0、错误服务退出 1，清理完成 |
-| `python -m xat demo/test.py -v` | 1 个场景通过 |
-| 原生 unittest discover 和直接运行 demo/test.py | 分别 10 个与 1 个场景通过 |
+验证了单文件 6 方法在 -c 2 时峰值为 2、-c 6 时峰值为 6；各方法独立进程，fixture 各执行一次。覆盖继承/别名/重叠路径去重、五种状态、预期异常成功、部分收集失败不执行场景、方法消失与报告身份错配、worker 崩溃和 Ctrl+C 回收、文件清理失败、JSON v2 校验。既有 HTTP 400/403、流式响应、日志和资源所有权测试继续通过。执行时限验证使用较短预算（不实际等待 5 分钟），覆盖默认值/参数校验、串行/并发死循环、C 正则阻塞、fixture/cleanup、队列等待不计时、文件中止保留结果、时限调整、既有断言保留、HTTP 超时与方法超时区分，以及两个轮询之间完成的边界。
 
-没有新增运行时依赖，没有运行远端 CI。Windows/macOS、其他 Python 运行时和真实公司环境尚未实测；
-Python 3.11 语法解析不等于该版本的运行时验收。许可证保持不变。
+真实 demo 在串行和方法并发下分别验证正常服务成功、错误总价服务失败，订单资源全部清理，JSON 与退出码一致。[执行日志](EXECUTION_LOGGING.md) 已更新为本版实测输出。安装包源码与工作树一致，Python 3.11 语法、文档链接与 diff 检查通过。
 
-## 0.5.0 增量
-
-`--json-report result.json` 可保存统一的串行/并发结果。退出码保持不变；默认文本增加 case 边界、请求/响应与分类用例清单，详见 [执行日志](EXECUTION_LOGGING.md)。
-Python API、模型、计数、worker 校验与中断报告见 [结果与 HTTP 客户端](RESULTS_HTTP_CLIENT.md)。
+未运行远端 CI，未新增 Actions workflow；Windows/macOS、Python 3.11 运行时和真实公司接口未实测。许可证未修改。

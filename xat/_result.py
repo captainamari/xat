@@ -1,10 +1,9 @@
-"""通过 unittest 结果回调收集事实，不替换 TestCase.run 或清理流程。"""
+"""只收集 unittest 执行事实；不推断 HTTP 或业务报文是否成功。"""
+import sys
 import time
 import unittest
 
-import requests
-
-from xat.result import CaseResult, CaseStatus, ErrorInfo
+from xat.result import CaseResult, CaseRunState, ErrorInfo
 from xat._console import case_context, case_start, case_end
 
 
@@ -15,8 +14,7 @@ class StructuredResult(unittest.TextTestResult):
         self.showAll = self.dots = False
         self._context_token = None
         self.report = report
-        self._active = None
-        self._case = None
+        self._active = self._case = None
         self._started = 0.0
 
     def startTest(self, test):
@@ -24,16 +22,23 @@ class StructuredResult(unittest.TextTestResult):
         self._active = test
         self._started = time.perf_counter()
         if not hasattr(test, "_xat_import_path"):
-            self._case = CaseResult(test.id(), CaseStatus.INTERRUPTED,
-                                    getattr(test, "_xat_source_file", ""))
+            self._case = CaseResult(test.id(), CaseRunState.SYSTEM_ERROR,
+                                    getattr(test, "_xat_source_file", ""), execution="interrupted")
+            if hasattr(test, "_xat_run_id"):
+                self._case.case_run_id = test._xat_run_id
             self.report.cases.append(self._case)
             self._context_token = case_context.set((self._case.case_id, self._case.case_run_id))
+            self._publish("start")
             case_start(self.stream, self._case, test.shortDescription() if self._verbose else None)
 
     def stopTest(self, test):
         try:
             if self._case is not None:
+                if isinstance(sys.exc_info()[1], KeyboardInterrupt):
+                    self._case.state = CaseRunState.SYSTEM_ERROR
+                    self._case.execution = "interrupted"
                 self._case.duration = time.perf_counter() - self._started
+                self._publish("stop")
                 case_end(self.stream, self._case)
         finally:
             if self._context_token is not None:
@@ -42,70 +47,86 @@ class StructuredResult(unittest.TextTestResult):
             self._active = self._case = None
             super().stopTest(test)
 
-    def _event(self, test, status, code, message="", err=None):
+    def _event(self, test, state, code, event, message="", err=None):
         is_case = self._case is not None and (test is self._active or
                   getattr(test, "test_case", None) is self._active)
         source = getattr(self._active if is_case else test, "_xat_source_file", "")
+        # unittest fixture holders 不携带文件属性，由执行器补齐。
+        if not source:
+            source = next((path for name, path in getattr(self, "fixture_sources", {}).items()
+                           if f"({name})" in test.id()), "")
+        if not source and len(self.report.files) == 1:
+            source = self.report.files[0]
         scope = "case" if test is self._active else "subtest" if is_case else "fixture"
         if hasattr(test, "_xat_import_path"):
             scope, source, code = "import", test._xat_import_path, "import_error"
-        elif not is_case and status == CaseStatus.ERROR:
+        elif not is_case and event == "error":
             code = "fixture_error"
-        elif err and status == CaseStatus.ERROR:
-            if isinstance(err[1], requests.Timeout):
-                code = "http_timeout"
-            elif isinstance(err[1], requests.ConnectionError):
-                code = "connection_error"
-            elif isinstance(err[1], requests.RequestException):
-                code = "request_error"
-        info = ErrorInfo(code, str(err[1]) if err else message, status,
+        info = ErrorInfo(code, str(err[1]) if err else message, state,
                          f"{err[0].__module__}.{err[0].__qualname__}" if err else "",
                          self._exc_info_to_string(err, test) if err else "",
-                         test.id(), scope, source)
+                         test.id(), scope, source, event)
         if is_case:
             self._case.issues.append(info)
-            rank = {CaseStatus.INTERRUPTED: -1, CaseStatus.PASSED: 0, CaseStatus.SKIPPED: 1,
-                    CaseStatus.EXPECTED_FAILURE: 2, CaseStatus.UNEXPECTED_SUCCESS: 3,
-                    CaseStatus.FAILED: 4, CaseStatus.ERROR: 5}
-            if rank[status] > rank[self._case.status]:
-                self._case.status = status
+            failures = [i.state for i in self._case.issues if i.state is not None and i.state != CaseRunState.SUCCESS]
+            if failures:
+                # 同一方法有多个失败时保留全部事实，主结果取更严重的执行错误。
+                rank = {CaseRunState.ASSERT_ERROR: 1, CaseRunState.SCRIPT_ERROR: 2,
+                        CaseRunState.TIMEOUT_ERROR: 3, CaseRunState.SYSTEM_ERROR: 4}
+                self._case.state = max(failures, key=rank.get)
+                self._case.execution = "completed"
+            else:
+                self._case.state = None
+                self._case.execution = "expected_failure" if event == "expected_failure" else "skipped"
         else:
             self.report.issues.append(info)
+        self._publish("event")
 
     def addSuccess(self, test):
         super().addSuccess(test)
         if self._case is not None and not self._case.issues:
-            self._case.status = CaseStatus.PASSED
+            self._case.state = CaseRunState.SUCCESS
+            self._case.execution = "completed"
 
     def addFailure(self, test, err):
         super().addFailure(test, err)
-        self._event(test, CaseStatus.FAILED, "assertion_failed", err=err)
+        self._event(test, CaseRunState.ASSERT_ERROR, "assertion_failed", "failure", err=err)
+
+    @staticmethod
+    def _error_state(err):
+        # HTTP/业务抛出的 TimeoutError 属于脚本异常；执行时限由父进程判断。
+        return CaseRunState.SCRIPT_ERROR
 
     def addError(self, test, err):
         super().addError(test, err)
-        self._event(test, CaseStatus.ERROR, "script_error", err=err)
+        state = self._error_state(err)
+        self._event(test, state, "timeout_error" if state == CaseRunState.TIMEOUT_ERROR else "script_error", "error", err=err)
 
     def addSkip(self, test, reason):
         super().addSkip(test, reason)
-        self._event(test, CaseStatus.SKIPPED, "skipped", message=reason)
+        self._event(test, None, "skipped", "skip", message=reason)
 
     def addExpectedFailure(self, test, err):
         super().addExpectedFailure(test, err)
-        self._event(test, CaseStatus.EXPECTED_FAILURE, "expected_failure", err=err)
+        self._event(test, None, "expected_failure", "expected_failure", err=err)
 
     def addUnexpectedSuccess(self, test):
         super().addUnexpectedSuccess(test)
-        self._event(test, CaseStatus.UNEXPECTED_SUCCESS, "unexpected_success")
+        self._event(test, CaseRunState.ASSERT_ERROR, "unexpected_success", "unexpected_success",
+                    message="用例声明 expectedFailure，但实际未失败")
 
     def addSubTest(self, test, subtest, err):
         super().addSubTest(test, subtest, err)
         if err:
             failure = issubclass(err[0], test.failureException)
-            self._event(subtest, CaseStatus.FAILED if failure else CaseStatus.ERROR,
-                        "assertion_failed" if failure else "script_error", err=err)
+            self._event(subtest, CaseRunState.ASSERT_ERROR if failure else self._error_state(err),
+                        "assertion_failed" if failure else "script_error", "failure" if failure else "error", err=err)
+
+    def _publish(self, phase):
+        if getattr(self, "progress", None) is not None:
+            self.progress.update(self, phase)
 
     def update_counts(self):
-        self.report.counts.update(
-            tests=self.testsRun, failures=len(self.failures), errors=len(self.errors),
-            skipped=len(self.skipped), expected_failures=len(self.expectedFailures),
-            unexpected_successes=len(self.unexpectedSuccesses))
+        self.report.counts.update(tests=len(self.report.cases), failures=len(self.failures), errors=len(self.errors),
+                                 skipped=len(self.skipped), expected_failures=len(self.expectedFailures),
+                                 unexpected_successes=len(self.unexpectedSuccesses))

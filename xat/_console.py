@@ -1,13 +1,13 @@
-"""运行终端视图：逐例边界和基于结构化结果的分类清单。"""
+"""逐方法边界与执行结果清单。"""
 from contextvars import ContextVar
 from datetime import datetime
-
-from xat.result import CaseStatus
+from xat.result import CaseRunState
 
 case_context = ContextVar('xat_case_context', default=None)
-_LABELS = {CaseStatus.PASSED: 'PASS', CaseStatus.FAILED: 'FAIL', CaseStatus.ERROR: 'ERROR',
-           CaseStatus.SKIPPED: 'SKIP', CaseStatus.EXPECTED_FAILURE: 'XFAIL',
-           CaseStatus.UNEXPECTED_SUCCESS: 'XPASS', CaseStatus.INTERRUPTED: 'INTERRUPTED'}
+
+
+def label(case):
+    return case.state.name if case.state is not None else case.execution
 
 
 def case_start(stream, case, description=None):
@@ -19,35 +19,31 @@ def case_start(stream, case, description=None):
 
 
 def case_end(stream, case):
-    stream.writeln(f'[CASE END] {_LABELS[case.status]} | {case.case_id} | {case.duration:.3f}s')
+    stream.writeln(f'[CASE END] {label(case)} | {case.case_id} | {case.duration:.3f}s')
     stream.writeln(f'  run_id={case.case_run_id}')
     stream.flush()
 
 
 def print_summary(report, stream):
-    print(f'\n[运行汇总] status={report.status.value} exit_code={report.exit_code} '
+    print(f'\n[运行汇总] exit_code={report.exit_code} '
           f'complete={str(report.complete).lower()} duration={report.duration:.3f}s', file=stream)
-    groups = [('成功用例', (CaseStatus.PASSED,)),
-              ('失败用例', (CaseStatus.FAILED, CaseStatus.ERROR, CaseStatus.UNEXPECTED_SUCCESS)),
-              ('跳过用例', (CaseStatus.SKIPPED,)),
-              ('预期失败用例', (CaseStatus.EXPECTED_FAILURE,)),
-              ('中断用例', (CaseStatus.INTERRUPTED,))]
-    for title, statuses in groups:
-        cases = [case for case in report.cases if case.status in statuses]
+    groups = [('成功用例', report.successful_cases), ('失败用例', report.failed_cases),
+              ('执行备注（跳过/expectedFailure，不计成功）', [c for c in report.cases if c.state is None])]
+    for title, cases in groups:
         print(f'{title}（{len(cases)}）', file=stream)
         for case in cases:
-            print(f'  [{_LABELS[case.status]}] {case.case_id} | {case.duration:.3f}s | run_id={case.case_run_id}', file=stream)
-            if case.source_file:
-                print(f'    文件：{case.source_file}', file=stream)
+            print(f'  [{label(case)}] {case.case_id} | {case.duration:.3f}s | run_id={case.case_run_id}', file=stream)
+            print(f'    文件：{case.source_file}', file=stream)
             for issue in case.issues:
-                # 每条事件只在清单中显示简要原因；完整 traceback 由 unittest 和 JSON 保留。
-                reason = ' '.join(issue.message.splitlines())
-                print(f'    {issue.code}: {reason}', file=stream)
+                print(f'    {issue.code}: ' + ' '.join(issue.message.splitlines()), file=stream)
     if report.issues:
         print(f'运行级事件（{len(report.issues)}）', file=stream)
         for issue in report.issues:
-            print(f'  [{issue.scope}/{issue.code}] {issue.source_file or issue.target or "run"}: '
-                  + ' '.join(issue.message.splitlines()), file=stream)
+            print(f'  [{issue.state.name if issue.state is not None else "备注"}/{issue.scope}/{issue.code}] '
+                  f'{issue.source_file or issue.target or "run"}: ' + ' '.join(issue.message.splitlines()), file=stream)
     if not report.complete:
         print('结果不完整：未返回结果的文件/方法不计入成功清单。', file=stream)
+    print(f'文件汇总（{len(report.files)}，不计入方法数量）', file=stream)
+    for path, state in report.file_states.items():
+        print(f'  [{state.name if state is not None else "未全部执行通过"}] {path}', file=stream)
     stream.flush()

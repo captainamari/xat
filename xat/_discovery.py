@@ -92,7 +92,7 @@ def collect(path, pattern="test*.py"):
     return collect_files(discover(path, pattern))
 
 
-def collect_files(files):
+def collect_files(files, case_id=None):
     suite = unittest.TestSuite()
     loader = unittest.TestLoader()
     loader.testMethodPrefix = "test_"
@@ -107,6 +107,9 @@ def collect_files(files):
                     seen_classes.add(value)
                     # 只选 test_*；不触发 unittest 对 runTest 的回退。
                     for name in loader.getTestCaseNames(value):
+                        identifier = f"{value.__module__}.{value.__qualname__}.{name}"
+                        if case_id is not None and identifier != case_id:
+                            continue
                         case = value(name)
                         case._xat_source_file = str(file)
                         suite.addTest(case)

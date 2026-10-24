@@ -66,9 +66,9 @@ class ExecutionLoggingTests(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stderr)
             log = proc.stderr
             case, = report['cases']
-            self.assertEqual(case['status'], 'passed')
+            self.assertEqual(case['state'], 'SUCCESS')
             self.assertEqual(log.count('[CASE START]'), 1)
-            self.assertEqual(log.count('[CASE END] PASS'), 1)
+            self.assertEqual(log.count('[CASE END] SUCCESS'), 1)
             self.assertEqual(log.count('[运行汇总]'), 1)
             self.assertIn('成功用例（1）', log)
             self.assertIn('失败用例（0）', log)
@@ -114,7 +114,7 @@ class ExecutionLoggingTests(unittest.TestCase):
             proc, report = self.execute(concurrent=concurrent)
             self.assertEqual(proc.returncode, 1)
             summary = proc.stderr.split('[运行汇总]')[1]
-            for title in ('成功用例（1）', '失败用例（3）', '跳过用例（1）', '预期失败用例（1）', '中断用例（0）'):
+            for title in ('成功用例（1）', '失败用例（3）', '执行备注（跳过/expectedFailure，不计成功）（2）'):
                 self.assertIn(title, summary)
             self.assertIn('import_error', summary)
             self.assertIn('fixture_error', summary)
@@ -122,7 +122,7 @@ class ExecutionLoggingTests(unittest.TestCase):
             self.assertEqual(proc.stderr.count('[CASE END]'), 6)
             for case in report['cases']:
                 self.assertEqual(summary.count('run_id='+case['case_run_id']), 1)
-            self.assertIn('[CASE END] ERROR', proc.stderr)
+            self.assertIn('[CASE END] SCRIPT_ERROR', proc.stderr)
             self.assertIn('business defect', summary)
 
     def test_cli_http_modes_and_level_propagate_to_workers(self):
@@ -138,7 +138,7 @@ class ExecutionLoggingTests(unittest.TestCase):
                 self.assertEqual(proc.returncode, 0, proc.stderr)
                 self.assertEqual('"ok": true' in proc.stderr, mode == 'full')
                 self.assertEqual('[http]' in proc.stderr, mode != 'off')
-                self.assertIn('[CASE END] PASS', proc.stderr)
+                self.assertIn('[CASE END] SUCCESS', proc.stderr)
             proc, _ = self.execute('--log-level', 'ERROR', concurrent=concurrent)
             self.assertNotIn('[http]', proc.stderr)
             self.assertIn('成功用例（1）', proc.stderr)
