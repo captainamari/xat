@@ -121,6 +121,9 @@ def run(options, *, stream=None):
                 except (TypeError, ValueError, OSError):
                     junit_allowed = False
                     raise ValueError("无效的 JUnit XML 报告路径") from None
+                if junit_path.is_dir():
+                    junit_allowed = False
+                    raise ValueError("JUnit XML 报告路径不能是目录")
                 if junit_path.suffix == ".py":
                     junit_allowed = False
                     raise ValueError("JUnit XML 报告不能覆盖 Python 源码")
