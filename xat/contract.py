@@ -118,12 +118,15 @@ class JsonTemplateProvider:
         if not root.is_dir():
             raise ContractError(f"契约目录不存在：{root}")
         provider = cls()
+        defined_sources = {}
         for file in sorted(root.rglob("*.json")):
             loaded = cls.from_file(file)
             for key, spec in loaded._contracts.items():
                 if key in provider._contracts:
-                    raise ContractError(f"重复的契约定义：{key[0]}.{key[1]}")
+                    prev_file = defined_sources[key]
+                    raise ContractError(f"重复的契约定义 {key[0]}.{key[1]}：同时存在于 {prev_file} 和 {file}")
                 provider._contracts[key] = spec
+                defined_sources[key] = file
         return provider
 
     def get_spec(self, module: str, api: str) -> dict[str, Any]:
