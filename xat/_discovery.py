@@ -8,7 +8,7 @@ from pathlib import Path
 import sys
 import unittest
 
-from xat.case import is_case_class
+from xat.case import get_case_meta, is_case_class
 
 
 def test_files(target, pattern):
@@ -92,7 +92,20 @@ def collect(path, pattern="test*.py"):
     return collect_files(discover(path, pattern))
 
 
-def collect_files(files, case_id=None):
+def _matches_filters(test, identifier, *, keyword=None, tags=()):
+    if keyword:
+        meta = get_case_meta(test)
+        playbook_id = str(meta.get("playbook_id", ""))
+        if keyword.lower() not in identifier.lower() and keyword.lower() not in playbook_id.lower():
+            return False
+    if tags:
+        case_tags = set(get_case_meta(test).get("tags", ()))
+        if not set(tags).issubset(case_tags):
+            return False
+    return True
+
+
+def collect_files(files, case_id=None, *, keyword=None, tags=()):
     suite = unittest.TestSuite()
     loader = unittest.TestLoader()
     loader.testMethodPrefix = "test_"
@@ -111,6 +124,8 @@ def collect_files(files, case_id=None):
                         if case_id is not None and identifier != case_id:
                             continue
                         case = value(name)
+                        if case_id is None and not _matches_filters(case, identifier, keyword=keyword, tags=tags):
+                            continue
                         case._xat_source_file = str(file)
                         suite.addTest(case)
         except (Exception, SystemExit) as exc:

@@ -22,11 +22,11 @@
 expectedFailure 不计入失败，unexpectedSuccess 判为失败。没有用例则退出 3。
 如流水线要求禁止 skip，请在业务侧制定策略，本版不增加第二套门禁配置。
 
-不提供：Service/Endpoint 抽象、自定义中间件、自动登录与 token 缓存、自动业务重试、
-异步等待封装、JUnit/HTML 报告、链路采集、配置中心、管理平台、任务调度、分布式执行。
-需要某项能力时，先在业务 Python 函数中实现，确认有重复需求再考虑抽入内核。
+不提供：自动登录与 token 缓存、自动业务写请求重试、HTML 报告、分布式链路采集、配置中心、管理平台、任务调度、分布式执行。
+0.7.0 新增轻量契约层（`xat.contract`）、`@case_meta` 元数据、失败脱敏 HTTP 摘要、有界轮询 `wait_until`、`-k`/`--tag` 筛选和 `--junit-xml` 导出；详见 [契约与 AI 工作流接入](CONTRACT_AND_AI_WORKFLOW.md)。
+需要其他团队专属能力时，先在业务 Python 函数中实现，确认有重复需求再考虑抽入内核。
 
-日志不会自动脱敏；full 模式会记录显式请求头和报文，以及响应头和报文。有敏感数据时可选 summary/off，业务 print、断言消息和异常文本也由业务控制。
+控制台日志默认不脱敏，可通过 `--redact-http` 或 `configure_http_redactor` 开启常见凭证字段脱敏；写入 JSON v2 报告的失败 HTTP 摘要默认启用脱敏。业务 print、断言消息和异常文本仍由业务控制。
 网络请求的代理、证书等行为遵循 requests；HTTP 超时可以在每次调用时覆盖。
 
 普通多层目录无需声明包。使用相对导入的业务代码应采用标准 Python 包结构。

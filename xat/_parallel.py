@@ -24,7 +24,10 @@ def run_parallel(files, options, *, report, stream):
         color = "always" if (bool(getattr(stream, "isatty", lambda: False)()) and "NO_COLOR" not in os.environ
                              and os.environ.get("TERM") != "dumb") else "never"
     env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1",
-               XAT_WORKER_CASE_TIMEOUT=str(options.case_timeout))
+               XAT_WORKER_CASE_TIMEOUT=str(options.case_timeout),
+               XAT_WORKER_REDACT_HTTP="1" if options.redact_http else "0",
+               XAT_WORKER_KEYWORD=options.keyword or "",
+               XAT_WORKER_TAGS=json.dumps(list(options.tags), ensure_ascii=False))
     active, lock, stopped = set(), threading.Lock(), threading.Event()
     pending = {}
     sequence = 0
