@@ -32,7 +32,11 @@ python -m xat tests -c 4 --json-report result.json
 | `--log-level` | DEBUG/INFO/WARNING/ERROR/CRITICAL，默认 INFO |
 | `--log-style` / `--color` | standard/simple；auto/always/never |
 | `--http-log` | full/summary/off，默认 full |
-| `--json-report PATH` | 保存 schema_version=2 的结构化结果 |
+| `--redact-http` | 开启控制台 HTTP 日志自动脱敏（JSON 报告中的失败 HTTP 摘要始终脱敏） |
+| `--json-report PATH` | 保存 schema_version=2 的结构化结果（含 `meta` 与失败脱敏 HTTP 摘要） |
+| `--junit-xml PATH` | 导出标准 JUnit XML 报告，便于接入 CI 与每日回归看板 |
+| `-k KEYWORD` / `--keyword` | 按测试方法标识或 `playbook_id` 关键字过滤执行 |
+| `--tag TAG` | 按 `@case_meta` 标签过滤执行，可重复或逗号分隔（需同时满足） |
 
 `-c 1` 依次执行独立 worker；`-c N` 最多同时执行 N 个 worker。串行也采用进程隔离，使业务卡死时父进程仍能实施时限。默认每方法一个任务；文件兼容模式每文件一个任务。并发模式不保证方法的完成顺序，场景必须独立。
 

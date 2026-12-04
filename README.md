@@ -3,33 +3,34 @@
 xat 是一个轻量的 Python 接口业务测试框架，提供 HTTP 请求、测试用例生命周期和命令行批量执行能力。
 使用者通过 Python 编写业务场景，按自己的接口规范、认证方式和测试环境进行定制。
 
-当前版本 0.6.0 提供方法级并发执行、用例上下文、彩色日志、可选的方法缓存和 JSON 访问视图。HTTP/HTTPS 请求由 requests 发送，
+当前版本 0.7.0 提供方法级并发执行、用例上下文、契约模板层（`JsonTemplateProvider` / `ContractProvider`）、`@case_meta` 业务元数据、脱敏失败 HTTP 诊断摘要、有界轮询 `wait_until`、JUnit XML 导出及 `-k`/`--tag` 筛选。HTTP/HTTPS 请求由 requests 发送，
 请求体、响应格式和业务成功条件由用例决定；用例基类与运行器本身不绑定通信协议。
 
 0.3.0 统一了公开 API 命名，旧脚本需按 [命名迁移表](docs/NAMING_JSON_LOGGING.md#命名与迁移) 更新导入和调用。
 0.4.0 将命令从 `xat run` 改为 `xatrun`，升级后重新安装包即可使用；旧命令不再提供。
 
-适合这样的工作方式：为接口的正常流程、入参必填/类型/边界和业务规则分别编写测试，
-批量执行后查看每个场景的结果，用于开发自测和后续回归。
+适合这样的工作方式：为接口的正常流程、入参必填/类型/边界和业务规则分别编写测试（或由上层 AI 测试工作流批量生成），
+批量执行后查看每个场景的结果，用于开发自测和每日回归。
 
 ## 功能介绍
 
 | 能力 | 当前提供的功能 |
 | --- | --- |
 | HTTP 请求 | `request` 支持 HTTP/HTTPS、查询参数、JSON、表单、请求头和显式 Session；返回原生响应，业务结构由使用者定义 |
-| 批量执行 | `xatrun` 接收多个文件/目录，递归发现 `test*.py` 中的 `BaseCase` 子类；跨入口按绝对路径去重，`-c N` 默认启用方法级进程并发，同文件多方法也可并发 |
-| 断言 | 继承 unittest 的 `assertEqual`、`assertIn`、`assertRaises` 等断言，可验证状态码、响应字段及业务规则 |
-| 用例骨架与清理 | `setup`、测试方法、`teardown` 组织单个场景；`addCleanup` 登记资源回收；每个方法有独立上下文 |
-| 日志 | 等级过滤、用例/业务标识、调用位置、异常堆栈；标准/简洁格式、自定义格式和可控颜色 |
+| 契约模板层 | `ContractProvider` 协议与内置 `JsonTemplateProvider`（深拷贝基准模板 + 差异 Patch + `OMIT` 缺参负向 + 响应必填校验），可平滑替换为 Protobuf / OpenAPI |
+| 批量执行与筛选 | `xatrun` 接收多个文件/目录，递归发现 `test*.py` 中的 `BaseCase` 子类；`-c N` 方法级进程并发，支持 `-k` 关键字与 `--tag` 标签筛选 |
+| 断言与异步观察 | 继承 unittest 断言，另提供 `wait_until` 有界轮询用于异步状态收敛观察（超时归类为 `ASSERT_ERROR`） |
+| 用例骨架与元数据 | `setup`、测试方法、`teardown`、`addCleanup` 与独立上下文；`@case_meta` 绑定 `playbook_id`、`kb_refs`、`tags` 透传到报告 |
+| 日志与脱敏 | 等级过滤、用例/业务标识、HTTP 请求响应日志；支持 `--redact-http` 与可插拔 `configure_http_redactor` 脱敏凭证 |
 | JSON 访问 | 可选的 `JsonView`，支持点访问、下标、列表遍历和修改，字段严格按原名读取 |
 | 上下文与配置读取 | `self.context` 存放当前场景的数据；`get_global` 按环境变量、上下文、默认值的顺序读取 |
 | 方法缓存 | 显式使用 `memoize`，有界缓存、返回副本、可清空；适合稳定模板等数据，HTTP 请求不自动缓存 |
-| 执行结果 | unittest 文本结果、结构化 RunResult、可选 JSON 报告及稳定退出码 |
+| 执行结果与报告 | unittest 文本结果、结构化 RunResult、JSON v2 报告（失败自动附带脱敏 HTTP 现场摘要）、标准 JUnit XML 及稳定退出码 |
 | 可选 HTTP 扩展 | HttpClient、HttpRequest、HttpResponse 支持业务准备与响应扩展；原 request 保持原生返回类型 |
 
-“用例脚手架”目前指可继承的基类和可复制的示例，尚未提供自动生成项目或文件的命令。
-日志目前支持级别和来源区分，尚未提供独立的业务步骤报告、HTTP 链路追踪或按层分文件输出。
-结果默认仍为文本输出，可选 JSON 报告和 Python 结构化结果；未提供通过率百分比或 HTML 报告。
+“用例脚手架”目前指可继承的基类和可复制的接入参考示例（见 `examples/contract_onboarding/`），尚未提供自动生成项目或文件的命令。
+日志目前支持级别、来源区分和可选脱敏，尚未提供独立的业务步骤报告、分布式链路追踪或按层分文件输出。
+结果支持文本输出、JSON v2 报告、JUnit XML 和 Python 结构化结果；未提供通过率百分比或 HTML 报告。
 
 ## 快速开始
 
@@ -122,9 +123,11 @@ class UserTests(BaseCase):
 
 ```text
 xatrun <目录或.py文件> [更多路径 ...] [-v] [-c N] [-p test*.py]
+       [-k KEYWORD] [--tag TAG]
        [--log-level INFO] [--log-style standard|simple] [--color auto|always|never]
        [--parallel-scope case|file] [--case-timeout 300]
-       [--http-log full|summary|off] [--json-report result.json]
+       [--http-log full|summary|off] [--redact-http]
+       [--json-report result.json] [--junit-xml report.xml]
 ```
 
 - 目录入口递归查找 `test*.py`，普通嵌套目录不要求 `__init__.py`；`-p` 可更改文件名模式。
@@ -238,13 +241,16 @@ xat/
   log.py            项目日志与控制台配置
   cache.py          memoize 方法缓存
   json_view.py      JSON 访问视图
+  contract.py       契约提供方协议与 JsonTemplateProvider
+  wait.py           异步观察有界轮询 wait_until
+  junit.py          标准 JUnit XML 导出
   cli.py            命令行参数与退出码
   runner.py         Python/CLI 共用执行入口
-  result.py         语义状态与可序列化结果
-  _discovery.py     用例发现与模块加载（内部）
+  result.py         语义状态、元数据与可序列化结果
+  _discovery.py     用例发现、筛选与模块加载（内部）
   _result.py        unittest 结果收集器（内部）
-  _parallel.py      并发文件调度与结果汇总（内部）
-  _worker.py        独立文件执行入口（内部）
+  _parallel.py      并发方法/文件调度与结果汇总（内部）
+  _worker.py        独立任务执行入口（内部）
 demo/
   server.py         本地示例订单服务
   test.py           创建、查询、断言与清理
@@ -252,10 +258,16 @@ demo/
   test_rules.py     必填、类型及单笔限购边界
   helpers.py        业务公共请求函数和基类
   test_support.py   上下文、日志和模板缓存
+examples/contract_onboarding/
+  contracts/orders.json      JSON 契约模板样例
+  test_orders_contract.py    契约 + @case_meta + 脱敏 + 轮询 + 标签回归样例
+  proto_provider_example.py  大厂 IDL/Protobuf 契约提供方参考实现
 tests/              框架回归测试
 docs/               接入说明与能力边界
 ```
 
+- [框架架构与执行流程图（HTML）](docs/architecture.html)：离线可打开的分层架构图、方法级并发执行流程图与退出码速查。
+- [契约模板、诊断与 AI 工作流接入](docs/CONTRACT_AND_AI_WORKFLOW.md)：JSON/Protobuf 契约、脱敏、JUnit 每日回归与团队接入参考。
 - [接入自己的 HTTP 业务](docs/INTEGRATION.md)：认证、Session、资源清理和业务目录组织。
 - [用例、日志与缓存](docs/CASE_LOG_CACHE.md)：详细 API、使用约束和实现取舍。
 - [支持范围](docs/SUPPORT.md)：当前能力及尚未提供的功能。

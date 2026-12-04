@@ -46,6 +46,9 @@ class CaseResult:
     case_run_id: str = field(default_factory=lambda: str(uuid4()))
     # 非正常完成是执行备注，不增加第六种用例结果；跳过/expectedFailure 不计成功。
     execution: str = "completed"
+    # 可选业务元数据（如 playbook_id、kb_refs、tags）与失败时的脱敏 HTTP 现场摘要。
+    meta: dict = field(default_factory=dict)
+    http_exchanges: list[dict] = field(default_factory=list)
 
 
 @dataclass
@@ -135,8 +138,13 @@ class RunResult:
     @classmethod
     def from_dict(cls, data):
         """严格读取 v2；拒绝版本、方法身份、事件计数或退出信息不一致的报告。"""
-        def keys(value, expected):
-            if not isinstance(value, dict) or set(value) != set(expected):
+        def keys(value, expected, optional=()):
+            if not isinstance(value, dict):
+                raise ValueError("无效的结果字段")
+            actual = set(value)
+            req = set(expected)
+            allowed = req | set(optional)
+            if not (req <= actual <= allowed):
                 raise ValueError("无效的结果字段")
 
         def string(value):
@@ -188,12 +196,21 @@ class RunResult:
         result = cls(run_id=string(data["run_id"]), files=[string(f) for f in sequence(data["files"])],
                      issues=[issue(i) for i in sequence(data["issues"])], counts=dict(data["counts"]),
                      complete=data["complete"], duration=duration(data["duration"]), exit_code=data["exit_code"])
+        required_case_fields = ("case_id", "state", "source_file", "duration", "issues", "case_run_id", "execution")
+        optional_case_fields = ("meta", "http_exchanges")
         for value in sequence(data["cases"]):
-            keys(value, CaseResult.__dataclass_fields__)
+            keys(value, required_case_fields, optional_case_fields)
+            meta = value.get("meta", {})
+            if not isinstance(meta, dict):
+                raise ValueError("用例元数据必须是字典")
+            exchanges = value.get("http_exchanges", [])
+            if not isinstance(exchanges, list) or any(not isinstance(item, dict) for item in exchanges):
+                raise ValueError("HTTP 诊断摘要必须是字典列表")
             case = CaseResult(case_id=string(value["case_id"]), state=state(value["state"]),
                               source_file=string(value["source_file"]), duration=duration(value["duration"]),
                               issues=[issue(i) for i in sequence(value["issues"])],
-                              case_run_id=string(value["case_run_id"]), execution=string(value["execution"]))
+                              case_run_id=string(value["case_run_id"]), execution=string(value["execution"]),
+                              meta=dict(meta), http_exchanges=list(exchanges))
             if case.execution not in ("completed", "skipped", "expected_failure", "interrupted", "timed_out"):
                 raise ValueError("无效的执行备注")
             if (case.state is None) != (case.execution in ("skipped", "expected_failure")):

@@ -90,3 +90,77 @@ class BaseCase(unittest.TestCase):
 def is_case_class(obj):
     """判断框架用例类，包括间接子类，排除 BaseCase 自身及实例。"""
     return isinstance(obj, type) and obj is not BaseCase and issubclass(obj, BaseCase)
+
+
+def _normalize_meta_seq(values, field_name):
+    if values is None:
+        return ()
+    if isinstance(values, str):
+        values = (values,)
+    if not isinstance(values, (list, tuple, set, frozenset)):
+        raise TypeError(f"{field_name} 必须是字符串序列")
+    seen = []
+    for item in values:
+        if not isinstance(item, str) or not item.strip():
+            raise ValueError(f"{field_name} 中的每一项必须是非空字符串")
+        if item not in seen:
+            seen.append(item)
+    return tuple(seen)
+
+
+def case_meta(*, playbook_id=None, kb_refs=(), tags=(), **extra):
+    """为 BaseCase 子类或 test_* 方法附加结构化业务元数据（供报告与 AI 诊断关联）。"""
+    meta = {}
+    if playbook_id is not None:
+        if not isinstance(playbook_id, str) or not playbook_id.strip():
+            raise ValueError("playbook_id 必须是非空字符串")
+        meta["playbook_id"] = playbook_id
+    refs = _normalize_meta_seq(kb_refs, "kb_refs")
+    if refs:
+        meta["kb_refs"] = list(refs)
+    tag_list = _normalize_meta_seq(tags, "tags")
+    if tag_list:
+        meta["tags"] = list(tag_list)
+    for key, value in extra.items():
+        if not isinstance(key, str) or not key.strip():
+            raise ValueError("自定义元数据键名必须是非空字符串")
+        meta[key] = deepcopy(value)
+
+    def decorate(target):
+        existing = getattr(target, "_xat_meta", None)
+        merged = _merge_meta(existing or {}, meta)
+        setattr(target, "_xat_meta", merged)
+        return target
+
+    return decorate
+
+
+def _merge_meta(base, override):
+    result = deepcopy(base) if base else {}
+    for key, value in (override or {}).items():
+        if key in ("kb_refs", "tags") and isinstance(result.get(key), list) and isinstance(value, list):
+            combined = list(result[key])
+            for item in value:
+                if item not in combined:
+                    combined.append(item)
+            result[key] = combined
+        else:
+            result[key] = deepcopy(value)
+    return result
+
+
+def get_case_meta(test):
+    """读取测试实例的类级与方法级元数据并合并；未声明时返回空字典。"""
+    merged = {}
+    for cls in reversed(type(test).__mro__):
+        cls_meta = cls.__dict__.get("_xat_meta")
+        if isinstance(cls_meta, dict):
+            merged = _merge_meta(merged, cls_meta)
+    method_name = getattr(test, "_testMethodName", None)
+    if method_name:
+        method = getattr(test, method_name, None)
+        method_meta = getattr(method, "_xat_meta", None)
+        if isinstance(method_meta, dict):
+            merged = _merge_meta(merged, method_meta)
+    return merged
+

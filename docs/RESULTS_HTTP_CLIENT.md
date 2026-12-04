@@ -17,9 +17,9 @@ for case in result.cases:
 print("成功", len(result.successful_cases), "失败", len(result.failed_cases))
 ```
 
-RunRequest 支持 paths/concurrent/parallel_scope/case_timeout/pattern/verbose/log_level/log_style/color/http_log/json_report。parallel_scope 默认 case，file 为兼容模式。run() 返回结果，不调用 sys.exit。case_timeout 默认为 300 秒。串行和并发均使用独立 worker；stream= 接收运行结果、汇总以及 worker 的 stdout/stderr，串行实时转发、并发按任务完成后输出。
+RunRequest 支持 paths/concurrent/parallel_scope/case_timeout/pattern/verbose/log_level/log_style/color/http_log/redact_http/json_report/junit_xml/keyword/tags。parallel_scope 默认 case，file 为兼容模式。run() 返回结果，不调用 sys.exit。case_timeout 默认为 300 秒。串行和并发均使用独立 worker；stream= 接收运行结果、汇总以及 worker 的 stdout/stderr，串行实时转发、并发按任务完成后输出。
 
-终端展示与 JSON 分离：成功/失败表不再重复 issues.message 或 traceback，表内短运行 ID 可区分本次各方法；JSON v2 继续保留完整 ID、错误和计数，未变更 schema。详细失败日志在对应执行阶段打印。
+终端展示与 JSON 分离：成功/失败表不再重复 issues.message 或 traceback，表内短运行 ID 可区分本次各方法；JSON v2 继续保留完整 ID、错误和计数，0.7.0 起向后兼容新增可选 `meta` 与失败时的脱敏 `http_exchanges`。详细失败日志在对应执行阶段打印。
 
 ## 2. 五种用例结果
 
@@ -35,7 +35,7 @@ RunRequest 支持 paths/concurrent/parallel_scope/case_timeout/pattern/verbose/l
 
 判断 SUCCESS 时不要写 `if case.state`：SUCCESS 的整数值为 0，应使用 `case.state == CaseRunState.SUCCESS`。
 
-CaseResult 包含 case_id、state、source_file、duration、issues、case_run_id、execution。execution 是执行备注：正常完成为 completed；skip/expectedFailure 分别为 skipped/expected_failure 且 state=null，不计成功；中断为 interrupted 且 state=SYSTEM_ERROR；执行超时为 timed_out 且 state=TIMEOUT_ERROR、complete=false。unexpectedSuccess 是 ASSERT_ERROR。正常完成包含执行完成后得到失败结果的情况。
+CaseResult 包含 case_id、state、source_file、duration、issues、case_run_id、execution，以及 0.7.0 新增的 `meta`（来自 `@case_meta`）与 `http_exchanges`（失败用例自动记录脱敏 HTTP 摘要，成功用例为空列表）。execution 是执行备注：正常完成为 completed；skip/expectedFailure 分别为 skipped/expected_failure 且 state=null，不计成功；中断为 interrupted 且 state=SYSTEM_ERROR；执行超时为 timed_out 且 state=TIMEOUT_ERROR、complete=false。unexpectedSuccess 是 ASSERT_ERROR。正常完成包含执行完成后得到失败结果的情况。
 
 ErrorInfo 保存 code、message、state、exception_type、traceback、target、scope、source_file、event。scope 区分 case/subtest/fixture/import/worker/run；event 保留 unittest 回调事件及框架执行超时的 error 事件，用于诊断计数。主断言和清理错误都会保留；多错误的主分类优先级为 SYSTEM_ERROR > TIMEOUT_ERROR > SCRIPT_ERROR > ASSERT_ERROR。
 
@@ -48,10 +48,10 @@ fixture 失败发生在方法执行之前时，只保留 fixture 事件，不制
 ## 3. JSON v2 与迁移
 
 ```bash
-xatrun demo -c 4 --json-report result.json
+xatrun demo -c 4 --json-report result.json --junit-xml result.xml
 ```
 
-schema_version=2；state 在 JSON 中是 SUCCESS/ASSERT_ERROR/SCRIPT_ERROR/SYSTEM_ERROR/TIMEOUT_ERROR 名称或 null，保持易读。JSON 包含 traceback，不包含 HTTP 报文。临时文件原子替换，写入失败返回非零退出码，不允许报告覆盖 Python 源码。
+schema_version=2；state 在 JSON 中是 SUCCESS/ASSERT_ERROR/SCRIPT_ERROR/SYSTEM_ERROR/TIMEOUT_ERROR 名称或 null，保持易读。JSON 包含 traceback、`meta`（未声明时为 `{}`）以及失败用例的脱敏 `http_exchanges` 摘要（成功用例为空 `[]`）。临时文件原子替换，写入失败返回非零退出码，不允许报告覆盖 Python 源码。
 
 0.5.0 → 0.6.0 需要更新报告消费者：
 
@@ -62,7 +62,7 @@ schema_version=2；state 在 JSON 中是 SUCCESS/ASSERT_ERROR/SCRIPT_ERROR/SYSTE
 | schema_version=1 | schema_version=2，只接受新版本，不静默猜测旧字段 |
 | -c N 文件调度 | 默认方法调度；需要原行为加 --parallel-scope file |
 
-from_dict 严格检查字段、枚举名、耗时、方法身份去重、事件计数、执行备注及退出信息。父进程额外检查 worker 的文件/方法身份是否与提交任务一致，防止缺失、损坏或错配报告误报成功。普通业务 case、HTTP 参数/返回值和原生 unittest 入口不变。
+from_dict 严格检查字段、枚举名、耗时、方法身份去重、事件计数、执行备注及退出信息，同时向后兼容不含 `meta`/`http_exchanges` 的 0.6.0 JSON v2 报告。父进程额外检查 worker 的文件/方法身份是否与提交任务一致，防止缺失、损坏或错配报告误报成功。普通业务 case、HTTP 参数/返回值和原生 unittest 入口不变。
 
 ## 4. 保留原接口，按需启用 HttpClient
 

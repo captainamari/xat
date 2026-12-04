@@ -9,19 +9,24 @@ import unittest
 from xat._discovery import collect_files
 from xat._deadline import ProgressReporter
 from xat.log import configure_logging
-from xat._http_log import configure_http_logging
+from xat._http_log import configure_http_logging, configure_http_redactor, default_redactor
 from xat.runner import RunRequest, _execute_files
 
 
 def main():
     path, report, verbose, level, style, color, http_log, mode, case_id = sys.argv[1:]
     signal.signal(signal.SIGINT, signal.SIG_IGN)
+    redact_http = os.environ.get("XAT_WORKER_REDACT_HTTP") == "1"
+    keyword = os.environ.get("XAT_WORKER_KEYWORD") or None
+    tags = tuple(json.loads(os.environ.get("XAT_WORKER_TAGS", "[]")))
     configure_http_logging(http_log)
+    configure_http_redactor(default_redactor if redact_http else None)
     configure_logging(level, style=style, color=color)
     options = RunRequest(paths=[path], verbose=verbose == "1", http_log=http_log,
-                         case_timeout=float(os.environ.get("XAT_WORKER_CASE_TIMEOUT", "300")))
+                         case_timeout=float(os.environ.get("XAT_WORKER_CASE_TIMEOUT", "300")),
+                         redact_http=redact_http, keyword=keyword, tags=tags)
     if mode == "discover":
-        suite = collect_files([Path(path)])
+        suite = collect_files([Path(path)], keyword=keyword, tags=tags)
         errors = [test for test in suite if hasattr(test, "_xat_import_path")]
         if errors:
             result = _execute_files([Path(path)], options, suite=unittest.TestSuite(errors))

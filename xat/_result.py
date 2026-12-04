@@ -4,8 +4,10 @@ import time
 import traceback
 import unittest
 
+from xat.case import get_case_meta
 from xat.result import CaseResult, CaseRunState, ErrorInfo
 from xat._console import case_context, case_start, case_end, event, issue_detail
+from xat._http_log import case_exchanges
 
 
 class StructuredResult(unittest.TextTestResult):
@@ -14,6 +16,8 @@ class StructuredResult(unittest.TextTestResult):
         self._verbose = self.showAll
         self.showAll = self.dots = False
         self._context_token = None
+        self._exchanges_token = None
+        self._active_exchanges = None
         self.report = report
         self._active = self._case = None
         self._started = 0.0
@@ -27,11 +31,14 @@ class StructuredResult(unittest.TextTestResult):
         self._started = time.perf_counter()
         if not hasattr(test, "_xat_import_path"):
             self._case = CaseResult(test.id(), CaseRunState.SYSTEM_ERROR,
-                                    getattr(test, "_xat_source_file", ""), execution="interrupted")
+                                    getattr(test, "_xat_source_file", ""), execution="interrupted",
+                                    meta=get_case_meta(test))
             if hasattr(test, "_xat_run_id"):
                 self._case.case_run_id = test._xat_run_id
             self.report.cases.append(self._case)
             self._context_token = case_context.set((self._case.case_id, self._case.case_run_id))
+            self._active_exchanges = []
+            self._exchanges_token = case_exchanges.set(self._active_exchanges)
             test._xat_result = self
             self._phase = None
             self._publish("start")
@@ -43,12 +50,18 @@ class StructuredResult(unittest.TextTestResult):
                 if isinstance(sys.exc_info()[1], KeyboardInterrupt):
                     self._case.state = CaseRunState.SYSTEM_ERROR
                     self._case.execution = "interrupted"
+                if self._active_exchanges and self._case.state not in (None, CaseRunState.SUCCESS):
+                    self._case.http_exchanges = list(self._active_exchanges)
                 self._case.duration = time.perf_counter() - self._started
                 self._publish("stop")
                 if not self.defer_end and self._case.duration <= self.case_timeout:
                     case_end(self.stream, self._case)
         finally:
             test._xat_result = None
+            if self._exchanges_token is not None:
+                case_exchanges.reset(self._exchanges_token)
+                self._exchanges_token = None
+            self._active_exchanges = None
             if self._context_token is not None:
                 case_context.reset(self._context_token)
                 self._context_token = None

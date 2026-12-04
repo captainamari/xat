@@ -1,0 +1,18 @@
+{
+  "orders": {
+    "create_order": {
+      "method": "POST",
+      "path": "/orders",
+      "request": {
+        "sku": "A-1",
+        "qty": 1
+      },
+      "response_required": [
+        "id",
+        "sku",
+        "qty",
+        "total"
+      ]
+    }
+  }
+}

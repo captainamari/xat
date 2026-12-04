@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "xat"
-version = "0.6.0"
-description = "最小 HTTP 请求、unittest 用例骨架与命令行运行器"
+version = "0.7.0"
+description = "最小 HTTP/契约业务测试骨架与命令行运行器"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = ["requests>=2.32"]

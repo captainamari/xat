@@ -32,12 +32,28 @@ def main(argv=None):
                      help="日志颜色，默认 auto；重定向时自动使用纯文本")
     parser.add_argument("--http-log", choices=["full", "summary", "off"], default="full",
                         help="HTTP 日志：默认 full，summary 仅摘要，off 关闭")
+    parser.add_argument("--redact-http", action="store_true",
+                        help="开启控制台 HTTP 日志自动脱敏（JSON 报告中的失败 HTTP 摘要始终脱敏）")
     parser.add_argument("--json-report", help="将结构化运行结果写入 JSON 文件")
+    parser.add_argument("--junit-xml", help="将运行结果导出为标准 JUnit XML（便于接入 CI/每日回归）")
+    parser.add_argument("-k", "--keyword", default=None,
+                        help="按用例名或 playbook_id 关键字过滤执行")
+    parser.add_argument("--tag", action="append", default=[],
+                        help="按 @case_meta 标签过滤执行，可重复指定（需同时满足）")
     args = parser.parse_args(argv)
+    tags = []
+    for raw in args.tag:
+        for item in raw.split(","):
+            item = item.strip()
+            if item and item not in tags:
+                tags.append(item)
     from xat.runner import RunRequest, run
     return run(RunRequest(paths=args.paths, concurrent=args.concurrent, pattern=args.pattern,
                           verbose=args.verbose, log_level=args.log_level, log_style=args.log_style,
-                          color=args.color, json_report=args.json_report, http_log=args.http_log, parallel_scope=args.parallel_scope, case_timeout=args.case_timeout)).exit_code
+                          color=args.color, json_report=args.json_report, http_log=args.http_log,
+                          parallel_scope=args.parallel_scope, case_timeout=args.case_timeout,
+                          junit_xml=args.junit_xml, redact_http=args.redact_http,
+                          keyword=args.keyword, tags=tuple(tags))).exit_code
 
 
 if __name__ == "__main__":

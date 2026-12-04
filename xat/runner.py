@@ -10,9 +10,10 @@ import unittest
 
 from xat._discovery import collect_files, discover
 from xat._result import StructuredResult
+from xat.junit import write_junit_xml
 from xat.log import configure_logging
 from xat._console import print_summary, issue_detail
-from xat._http_log import configure_http_logging
+from xat._http_log import configure_http_logging, configure_http_redactor, default_redactor
 from xat.result import CaseRunState, ErrorInfo, RunResult
 
 
@@ -29,6 +30,10 @@ class RunRequest:
     http_log: str = "full"
     parallel_scope: str = "case"
     case_timeout: float = 300.0
+    junit_xml: str | os.PathLike | None = None
+    redact_http: bool = False
+    keyword: str | None = None
+    tags: list[str] | tuple[str, ...] = ()
 
 
 def _execute_files(files, options, report=None, stream=None, *, case_id=None, suite=None, progress=None):
@@ -37,7 +42,8 @@ def _execute_files(files, options, report=None, stream=None, *, case_id=None, su
     started = time.perf_counter()
     collector = None
     try:
-        suite = collect_files(files, case_id=case_id) if suite is None else suite
+        suite = (collect_files(files, case_id=case_id, keyword=options.keyword, tags=options.tags)
+                 if suite is None else suite)
         if case_id is not None:
             matches = [test for test in suite if test.id() == case_id]
             if len(matches) != 1:
@@ -97,6 +103,7 @@ def run(options, *, stream=None):
     report = RunResult()
     started = time.perf_counter()
     report_allowed = options.json_report is not None
+    junit_allowed = options.junit_xml is not None
     try:
         try:
             if report_allowed:
@@ -108,6 +115,18 @@ def run(options, *, stream=None):
                 if report_path.suffix == ".py":
                     report_allowed = False
                     raise ValueError("JSON 报告不能覆盖 Python 源码")
+            if junit_allowed:
+                try:
+                    junit_path = Path(options.junit_xml).resolve()
+                except (TypeError, ValueError, OSError):
+                    junit_allowed = False
+                    raise ValueError("无效的 JUnit XML 报告路径") from None
+                if junit_path.is_dir():
+                    junit_allowed = False
+                    raise ValueError("JUnit XML 报告路径不能是目录")
+                if junit_path.suffix == ".py":
+                    junit_allowed = False
+                    raise ValueError("JUnit XML 报告不能覆盖 Python 源码")
             if type(options.concurrent) is not int or options.concurrent < 1:
                 raise ValueError("并发数必须是正整数")
             if not isinstance(options.pattern, str) or not options.paths:
@@ -119,6 +138,12 @@ def run(options, *, stream=None):
                 raise ValueError("parallel_scope 必须是 case 或 file")
             if options.http_log not in ("full", "summary", "off"):
                 raise ValueError("http_log 必须是 full、summary 或 off")
+            if type(options.redact_http) is not bool:
+                raise ValueError("redact_http 必须是布尔值")
+            if options.keyword is not None and not isinstance(options.keyword, str):
+                raise ValueError("keyword 必须是字符串或 None")
+            if not isinstance(options.tags, (list, tuple)) or any(not isinstance(t, str) or not t.strip() for t in options.tags):
+                raise ValueError("tags 必须是非空字符串列表或元组")
             if options.log_level not in ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"):
                 raise ValueError("无效的日志级别")
             if options.log_style not in ("standard", "simple") or options.color not in ("auto", "always", "never"):
@@ -129,12 +154,16 @@ def run(options, *, stream=None):
                 # 不允许报告覆盖将被执行的测试源码。
                 report_allowed = False
                 raise ValueError("JSON 报告路径不能是输入测试文件")
+            if options.junit_xml is not None and Path(options.junit_xml).resolve() in files:
+                junit_allowed = False
+                raise ValueError("JUnit XML 报告路径不能是输入测试文件")
         except (ValueError, TypeError, OSError, ImportError) as exc:
             report.exit_code = 2
             report.issues.append(ErrorInfo("invalid_input", str(exc), None, scope="run"))
             print(str(exc), file=stream)
         else:
             configure_http_logging(options.http_log)
+            configure_http_redactor(default_redactor if options.redact_http else None)
             configure_logging(options.log_level, style=options.log_style, color=options.color)
             if files:
                 from xat._parallel import run_parallel
@@ -158,6 +187,14 @@ def run(options, *, stream=None):
             report.write_json(options.json_report)
         except (OSError, ValueError, TypeError) as exc:
             report.issues.append(ErrorInfo("report_write_error", str(exc), scope="run",
+                                          exception_type=type(exc).__name__, traceback=traceback.format_exc()))
+            report.refresh_result()
+            issue_detail(stream, report.issues[-1])
+    if junit_allowed:
+        try:
+            write_junit_xml(report, options.junit_xml)
+        except (OSError, ValueError, TypeError) as exc:
+            report.issues.append(ErrorInfo("junit_write_error", str(exc), scope="run",
                                           exception_type=type(exc).__name__, traceback=traceback.format_exc()))
             report.refresh_result()
             issue_detail(stream, report.issues[-1])
