@@ -108,7 +108,10 @@ class JsonTemplateProvider:
             if not isinstance(apis, dict):
                 raise ContractError(f"模块 {module} 下的接口定义必须是对象")
             for api, spec in apis.items():
-                provider.register(module, api, spec)
+                try:
+                    provider.register(module, api, spec)
+                except ValueError as exc:
+                    raise ContractError(f"契约 {module}.{api} 注册失败：{exc}") from exc
         return provider
 
     @classmethod
