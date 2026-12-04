@@ -55,6 +55,8 @@ def _apply_patch(template: Any, patch: Any, *, strict: bool, path: str) -> Any:
             raise ContractError(f"契约中未声明的字段：{field_path}（负向测试可传 strict=False）")
         if isinstance(value, dict) and isinstance(result.get(key), dict):
             result[key] = _apply_patch(result[key], value, strict=strict, path=field_path)
+        elif strict and (isinstance(value, dict) or isinstance(result.get(key), dict)):
+            raise ContractError(f"契约字段类型不匹配，预期对象与实际不符：{field_path}")
         else:
             result[key] = deepcopy(value)
     return result
