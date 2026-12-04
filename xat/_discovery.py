@@ -93,13 +93,15 @@ def collect(path, pattern="test*.py"):
 
 
 def _matches_filters(test, identifier, *, keyword=None, tags=()):
+    if not keyword and not tags:
+        return True
+    meta = get_case_meta(test)
     if keyword:
-        meta = get_case_meta(test)
         playbook_id = str(meta.get("playbook_id", ""))
         if keyword.lower() not in identifier.lower() and keyword.lower() not in playbook_id.lower():
             return False
     if tags:
-        case_tags = set(get_case_meta(test).get("tags", ()))
+        case_tags = set(meta.get("tags", ()))
         if not set(tags).issubset(case_tags):
             return False
     return True
