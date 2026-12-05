@@ -82,6 +82,11 @@ class JsonTemplateProvider:
             raise ValueError("api 必须是非空字符串")
         if not isinstance(spec, dict) or not isinstance(spec.get("request"), dict):
             raise ValueError("契约定义必须包含字典类型的 request 模板")
+        required = spec.get("response_required")
+        if required is not None:
+            if (not isinstance(required, (list, tuple))
+                    or any(not isinstance(field, str) or not field.strip() for field in required)):
+                raise ValueError("response_required 必须是非空字符串列表")
         self._contracts[(module, api)] = deepcopy(spec)
 
     @classmethod

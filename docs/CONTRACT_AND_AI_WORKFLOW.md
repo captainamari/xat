@@ -1,4 +1,4 @@
-# 契约模板、诊断元数据与 AI 测试工作流接入（0.7.0）
+# 契约模板、诊断元数据与 AI 测试工作流接入
 
 本文说明新团队如何在 `xat` 上快速搭建「契约请求构造 + 脱敏日志 + JUnit 每日回归 + AI 测试工作流对接」的最小闭环。
 
@@ -47,7 +47,7 @@ class OrderContractTests(BaseCase):
 ```
 
 执行后：
-- `CaseResult.meta` 会原样写入 JSON v2 报告（以及 JUnit XML 的 `<properties>`），便于失败时精准反查对应剧本和知识库规则；
+- `CaseResult.meta` 会原样写入 JSON 报告（以及 JUnit XML 的 `<properties>`），便于失败时精准反查对应剧本和知识库规则；
 - **用例失败时**，`CaseResult.http_exchanges` 会自动附带本次用例最近（最多 20 条）**已脱敏**的 HTTP 请求/响应摘要；**通过的用例保持为空列表**，避免报告膨胀；
 - 控制台日志开启 `--redact-http`（或在代码中调用 `configure_http_redactor(default_redactor)`）即可自动脱敏 `Authorization`、`Cookie`、`X-Api-Key`、`token`、`password`、`secret` 等常见敏感字段。
 
@@ -74,7 +74,7 @@ order = wait_until(
 # 先启动本地示例服务
 python -m demo.server
 
-# 运行完整接入参考示例（并发 + 脱敏 + JSON v2 + JUnit XML）
+# 运行完整接入参考示例（并发 + 脱敏 + JSON 报告 + JUnit XML）
 xatrun examples/contract_onboarding/test_orders_contract.py -c 2 --redact-http \
   --json-report report.json --junit-xml report.xml
 

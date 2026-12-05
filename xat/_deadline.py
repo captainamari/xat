@@ -16,6 +16,10 @@ class ProgressReporter:
         self.active = None
         self.task_duration = 0.0
         self.task_started = None
+        self.case_exchanges = {}
+
+    def record_exchanges(self, case_id, exchanges):
+        self.case_exchanges[case_id] = list(exchanges)
 
     def start_task(self, report, test=None):
         if self.mode == 'case':
@@ -46,7 +50,8 @@ class ProgressReporter:
         snapshot.update(complete=False, exit_code=1)
         data = dict(schema_version=1, file=self.source_file, mode=self.mode,
                     selected_case=self.case_id, active=self.active,
-                    task_duration=self.task_duration, report=snapshot)
+                    task_duration=self.task_duration, report=snapshot,
+                    case_exchanges=self.case_exchanges)
         fd, temp = tempfile.mkstemp(prefix='.progress-', dir=self.path.parent)
         try:
             with os.fdopen(fd, 'w', encoding='utf-8') as out:
@@ -74,6 +79,13 @@ def read_progress(path, source_file, mode, case_id):
                 type(active['started']) not in (int, float) or not math.isfinite(active['started']) or
                 (mode == 'case' and active['case_id'] != case_id)):
             raise ValueError('无效的方法时限进度')
+    exchanges = data.get('case_exchanges')
+    if exchanges is not None:
+        if (not isinstance(exchanges, dict) or any(
+                not isinstance(k, str) or not isinstance(v, list)
+                or any(not isinstance(item, dict) for item in v)
+                for k, v in exchanges.items())):
+            raise ValueError('无效的进度 HTTP 诊断摘要')
     return data
 
 

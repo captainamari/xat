@@ -1,6 +1,7 @@
 """unittest 用例骨架、独立上下文与用例日志。"""
 from collections.abc import Mapping
 from copy import deepcopy
+import json
 import os
 import unittest
 
@@ -68,7 +69,7 @@ class BaseCase(unittest.TestCase):
 
     @classmethod
     def class_id(cls):
-        """类标识；单条测试方法的标识继续使用 self.id()。"""
+        """返回类的完整标识（模块名.限定类名）；单条测试方法标识使用 self.id()。"""
         return cls.__module__ + "." + cls.__qualname__
 
     def shortDescription(self):
@@ -103,8 +104,9 @@ def _normalize_meta_seq(values, field_name):
     for item in values:
         if not isinstance(item, str) or not item.strip():
             raise ValueError(f"{field_name} 中的每一项必须是非空字符串")
-        if item not in seen:
-            seen.append(item)
+        cleaned = item.strip()
+        if cleaned not in seen:
+            seen.append(cleaned)
     return tuple(seen)
 
 
@@ -114,7 +116,7 @@ def case_meta(*, playbook_id=None, kb_refs=(), tags=(), **extra):
     if playbook_id is not None:
         if not isinstance(playbook_id, str) or not playbook_id.strip():
             raise ValueError("playbook_id 必须是非空字符串")
-        meta["playbook_id"] = playbook_id
+        meta["playbook_id"] = playbook_id.strip()
     refs = _normalize_meta_seq(kb_refs, "kb_refs")
     if refs:
         meta["kb_refs"] = list(refs)
@@ -124,10 +126,15 @@ def case_meta(*, playbook_id=None, kb_refs=(), tags=(), **extra):
     for key, value in extra.items():
         if not isinstance(key, str) or not key.strip():
             raise ValueError("自定义元数据键名必须是非空字符串")
-        meta[key] = deepcopy(value)
+        cleaned_key = key.strip()
+        try:
+            json.dumps(value, allow_nan=False)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"自定义元数据 {cleaned_key} 必须可 JSON 序列化且不含 NaN/Infinity") from exc
+        meta[cleaned_key] = deepcopy(value)
 
     def decorate(target):
-        existing = getattr(target, "_xat_meta", None)
+        existing = target.__dict__.get("_xat_meta") if isinstance(target, type) else getattr(target, "_xat_meta", None)
         merged = _merge_meta(existing or {}, meta)
         setattr(target, "_xat_meta", merged)
         return target

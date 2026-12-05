@@ -141,6 +141,15 @@ class DiscoveryTests(unittest.TestCase):
         self.assertEqual(p.returncode, 3, p.stderr)
         self.assertIn("未发现测试用例", p.stderr)
 
+    def test_package_collision_with_builtin_module_raises_import_error(self):
+        from xat._discovery import load_module
+
+        self.write("sys/__init__.py", "")
+        file = self.write("sys/test_collision.py", "from xat import BaseCase\nclass Case(BaseCase):\n    def test_x(self): pass\n")
+        # sys 是内置模块（无 __file__），包内子模块尝试导入应报 ImportError 而非 TypeError
+        with self.assertRaises(ImportError):
+            load_module(file)
+
 
 if __name__ == "__main__":
     unittest.main()

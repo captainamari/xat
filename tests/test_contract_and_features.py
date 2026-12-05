@@ -1,4 +1,4 @@
-"""0.7.0 新增能力回归：契约层、@case_meta、脱敏 HTTP 诊断摘要、JUnit XML、筛选与轮询。"""
+"""契约层、@case_meta、脱敏 HTTP 诊断摘要、JUnit XML、筛选与轮询回归测试。"""
 from __future__ import annotations
 
 import io
@@ -270,6 +270,268 @@ class MetaRedactionJunitAndFilterTests(unittest.TestCase):
         self.assertEqual(len(parsed.successful_cases), 3)
         self.assertEqual(self.server.orders, {})
         self.assertIn("PB-ORD-001", to_junit_xml(parsed))
+
+    def test_contract_register_rejects_invalid_response_required(self):
+        for bad_required in ("id", 123, [""], [1], ["  "]):
+            with self.assertRaises(ValueError):
+                JsonTemplateProvider({("m", "op"): {"request": {}, "response_required": bad_required}})
+        bad_file = self.folder / "bad_contract.json"
+        bad_file.write_text(json.dumps({"m": {"op": {"request": {}, "response_required": "id"}}}), encoding="utf-8")
+        with self.assertRaises(ContractError):
+            JsonTemplateProvider.from_file(bad_file)
+
+    def test_default_redactor_masks_url_query_userinfo_and_error_urls(self):
+        payload = {
+            "url": "https://alice:topsecret@api.example.com:8443/v1/orders?page=1&token=tok123&API_KEY=k456",
+            "response_url": "https://api.example.com/v1/orders?access_token=resp-tok&ok=true",
+            "headers": {"X-Auth-Token": "hdr-tok", "X-Trace": "t-1"},
+            "body": {"secret_key": "sk-1", "session_id": "sid-1"},
+            "error": "ConnectionError: failed GET https://bob:pw99@api.example.com/x?api_key=leak1&x=2",
+        }
+        redacted = default_redactor(payload)
+        self.assertNotIn("topsecret", redacted["url"])
+        self.assertNotIn("tok123", redacted["url"])
+        self.assertNotIn("k456", redacted["url"])
+        self.assertIn("page=1", redacted["url"])
+        self.assertIn("alice:***@api.example.com:8443", redacted["url"])
+        self.assertNotIn("resp-tok", redacted["response_url"])
+        self.assertIn("ok=true", redacted["response_url"])
+        self.assertEqual(redacted["headers"]["X-Auth-Token"], "***")
+        self.assertEqual(redacted["headers"]["X-Trace"], "t-1")
+        self.assertEqual(redacted["body"]["secret_key"], "***")
+        self.assertEqual(redacted["body"]["session_id"], "***")
+        self.assertNotIn("pw99", redacted["error"])
+        self.assertNotIn("leak1", redacted["error"])
+        self.assertIn("x=2", redacted["error"])
+
+    def test_failed_case_keeps_most_recent_twenty_http_exchanges(self):
+        self.write(
+            "test_many_http.py",
+            """
+            import os
+            from xat import BaseCase, request
+
+            class ManyHttpTests(BaseCase):
+                def test_twenty_five_requests_then_fail(self):
+                    url = os.environ["DEMO_URL"]
+                    for i in range(1, 26):
+                        request("GET", f"{url}/health?seq={i}&token=secret-{i}")
+                    self.fail("boom after 25 requests")
+            """,
+        )
+        json_out = self.folder / "many.json"
+        proc = subprocess.run(
+            [
+                sys.executable, "-m", "xat", str(self.folder / "test_many_http.py"),
+                "--redact-http", "--color", "never", "--json-report", str(json_out),
+            ],
+            env={**os.environ, "DEMO_URL": self.url},
+            capture_output=True, text=True, timeout=25,
+        )
+        self.assertEqual(proc.returncode, 1, proc.stderr)
+        # 控制台首行 URL 与日志体均不泄露查询参数里的 token
+        for i in range(1, 26):
+            self.assertNotIn(f"secret-{i}", proc.stderr)
+        parsed = RunResult.from_dict(json.loads(json_out.read_text(encoding="utf-8")))
+        failed, = parsed.failed_cases
+        self.assertEqual(len(failed.http_exchanges), 20)
+        urls = [ex["url"] for ex in failed.http_exchanges]
+        self.assertIn("seq=6", urls[0])
+        self.assertIn("seq=25", urls[-1])
+        self.assertTrue(all("secret-" not in u for u in urls))
+
+    def test_timeout_case_preserves_http_exchanges_on_kill_and_post_exit(self):
+        killed_file = self.write(
+            "test_timeout_http.py",
+            """
+            import os, time
+            from xat import BaseCase, request
+
+            class TimeoutHttpTests(BaseCase):
+                def test_http_then_hang(self):
+                    request("GET", os.environ["DEMO_URL"] + "/health?token=hang-secret",
+                            headers={"Authorization": "Bearer hang-auth"})
+                    time.sleep(5)
+            """,
+        )
+        json_out = self.folder / "timeout.json"
+        proc = subprocess.run(
+            [
+                sys.executable, "-m", "xat", str(killed_file),
+                "--case-timeout", "0.25", "--color", "never", "--json-report", str(json_out),
+            ],
+            env={**os.environ, "DEMO_URL": self.url},
+            capture_output=True, text=True, timeout=20,
+        )
+        self.assertEqual(proc.returncode, 1, proc.stderr)
+        parsed = RunResult.from_dict(json.loads(json_out.read_text(encoding="utf-8")))
+        failed, = parsed.failed_cases
+        self.assertEqual(failed.state, CaseRunState.TIMEOUT_ERROR)
+        self.assertEqual(len(failed.http_exchanges), 1)
+        self.assertEqual(failed.http_exchanges[0]["status_code"], 404)
+        self.assertEqual(failed.http_exchanges[0]["headers"]["Authorization"], "***")
+        self.assertNotIn("hang-secret", failed.http_exchanges[0]["url"])
+
+        # 用例主体很快完成但超过极小时限时（退出后核对），同样保留 HTTP 现场
+        post_exit_file = self.write(
+            "test_post_exit_timeout.py",
+            """
+            import os
+            from xat import BaseCase, request
+
+            class PostExitTests(BaseCase):
+                def test_fast_http(self):
+                    r = request("GET", os.environ["DEMO_URL"] + "/health")
+                    self.assertEqual(r.status_code, 200)
+            """,
+        )
+        json_out2 = self.folder / "timeout2.json"
+        proc2 = subprocess.run(
+            [
+                sys.executable, "-m", "xat", str(post_exit_file),
+                "--case-timeout", "0.000001", "--color", "never", "--json-report", str(json_out2),
+            ],
+            env={**os.environ, "DEMO_URL": self.url},
+            capture_output=True, text=True, timeout=20,
+        )
+        self.assertEqual(proc2.returncode, 1, proc2.stderr)
+        parsed2 = RunResult.from_dict(json.loads(json_out2.read_text(encoding="utf-8")))
+        failed2, = parsed2.failed_cases
+        self.assertEqual(failed2.state, CaseRunState.TIMEOUT_ERROR)
+        self.assertEqual(len(failed2.http_exchanges), 1)
+        self.assertEqual(failed2.http_exchanges[0]["status_code"], 200)
+
+    def test_custom_importable_redactor_propagates_to_worker_and_restores_state(self):
+        import importlib
+        import xat._http_log as http_log_mod
+
+        self.write(
+            "custom_redactor_helper.py",
+            """
+            def mask_id_card(value):
+                if isinstance(value, dict):
+                    return {k: ("***ID***" if k == "id_card" else mask_id_card(v)) for k, v in value.items()}
+                if isinstance(value, list):
+                    return [mask_id_card(item) for item in value]
+                return value
+            """,
+        )
+        test_file = self.write(
+            "test_custom_redact.py",
+            f"""
+            from xat import BaseCase, request
+
+            class CustomRedactTests(BaseCase):
+                def test_fail_with_id_card(self):
+                    request("POST", {self.url!r} + "/orders",
+                            json={{"qty": 0, "id_card": "110101199001011234"}},
+                            headers={{"Authorization": "Bearer bearer-secret"}})
+                    self.fail("trigger report")
+            """,
+        )
+        sys.path.insert(0, str(self.folder))
+        self.addCleanup(lambda: sys.path.remove(str(self.folder)) if str(self.folder) in sys.path else None)
+        helper_mod = importlib.import_module("custom_redactor_helper")
+        self.addCleanup(lambda: sys.modules.pop("custom_redactor_helper", None))
+
+        prev_redactor = http_log_mod._redactor
+        self.addCleanup(lambda: configure_http_redactor(prev_redactor))
+        configure_http_redactor(helper_mod.mask_id_card)
+
+        old_pythonpath = os.environ.get("PYTHONPATH")
+        new_pythonpath = str(self.folder) + (os.pathsep + old_pythonpath if old_pythonpath else "")
+        os.environ["PYTHONPATH"] = new_pythonpath
+        try:
+            out = io.StringIO()
+            result = run(RunRequest(paths=[test_file], redact_http=True, color="never"), stream=out)
+        finally:
+            if old_pythonpath is None:
+                os.environ.pop("PYTHONPATH", None)
+            else:
+                os.environ["PYTHONPATH"] = old_pythonpath
+
+        self.assertEqual(result.exit_code, 1)
+        self.assertNotIn("110101199001011234", out.getvalue())
+        self.assertNotIn("bearer-secret", out.getvalue())
+        self.assertIn("***ID***", out.getvalue())
+        ex = result.failed_cases[0].http_exchanges[0]
+        self.assertEqual(ex["request_body"]["id_card"], "***ID***")
+        self.assertEqual(ex["headers"]["Authorization"], "***")
+        # run() 结束后应恢复调用前配置的脱敏器
+        self.assertIs(http_log_mod._redactor, helper_mod.mask_id_card)
+
+        # 局部 lambda 无法跨进程导入时给出明确提示，不崩溃
+        configure_http_redactor(lambda v: v)
+        warn_out = io.StringIO()
+        run(RunRequest(paths=[test_file], color="never"), stream=warn_out)
+        self.assertIn("无法跨 worker 进程导入", warn_out.getvalue())
+
+    def test_junit_xml_sanitizes_illegal_xml_control_characters(self):
+        from xat import CaseResult, ErrorInfo
+
+        result = RunResult(
+            cases=[
+                CaseResult(
+                    "pkg.Case.test_ctrl",
+                    CaseRunState.ASSERT_ERROR,
+                    issues=[
+                        ErrorInfo(
+                            "assertion_failed",
+                            "bad\x00value\x1b[31mred\x0b",
+                            CaseRunState.ASSERT_ERROR,
+                            traceback="Traceback:\nAssertionError: \x00\x0c\x1f",
+                        )
+                    ],
+                    meta={"note": "ctrl\x00ok"},
+                )
+            ],
+            issues=[ErrorInfo("fixture_error", "err\x00\x1b", CaseRunState.SCRIPT_ERROR, scope="fixture")],
+        )
+        xml_text = to_junit_xml(result, suite_name="xat\x00suite")
+        root = ET.fromstring(xml_text)
+        self.assertEqual(root.attrib["tests"], "2")
+        self.assertEqual(root.attrib["failures"], "1")
+        self.assertEqual(root.attrib["errors"], "1")
+        self.assertIn("\\x00", xml_text)
+        self.assertIn("\\x1b", xml_text)
+
+    def test_case_meta_strips_whitespace_and_rejects_non_json_extra(self):
+        @case_meta(tags=(" orders ",), owner="qa")
+        class Parent(BaseCase):
+            pass
+
+        @case_meta(tags=(" smoke ",))
+        class Child(Parent):
+            @case_meta(playbook_id=" PB-STRIP ", kb_refs=(" KB-01 ",))
+            def test_one(self):
+                pass
+
+        meta = get_case_meta(Child("test_one"))
+        self.assertEqual(meta["playbook_id"], "PB-STRIP")
+        self.assertEqual(meta["kb_refs"], ["KB-01"])
+        self.assertEqual(meta["tags"], ["orders", "smoke"])
+        self.assertEqual(meta["owner"], "qa")
+        # 子类自身 __dict__ 不重复拷贝父类 owner 字段
+        self.assertNotIn("owner", Child.__dict__["_xat_meta"])
+
+        for bad_extra in ({1, 2}, float("nan"), float("inf"), object()):
+            with self.assertRaises(ValueError):
+                case_meta(bad=bad_extra)
+
+        test_file = self.write(
+            "test_strip_tag.py",
+            """
+            from xat import BaseCase, case_meta
+
+            class StripTests(BaseCase):
+                @case_meta(tags=(" smoke ",))
+                def test_match(self):
+                    pass
+            """,
+        )
+        res = run(RunRequest(paths=[test_file], tags=(" smoke ",)), stream=io.StringIO())
+        self.assertEqual(res.exit_code, 0)
+        self.assertEqual(len(res.successful_cases), 1)
 
 
 if __name__ == "__main__":

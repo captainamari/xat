@@ -1,4 +1,4 @@
-"""用例执行事实：五种结果沿用 caserun.py；业务预期由断言决定。"""
+"""结构化用例执行结果与状态定义；业务预期由断言决定。"""
 from dataclasses import asdict, dataclass, field
 from enum import IntEnum
 import json
@@ -44,7 +44,7 @@ class CaseResult:
     duration: float = 0.0
     issues: list[ErrorInfo] = field(default_factory=list)
     case_run_id: str = field(default_factory=lambda: str(uuid4()))
-    # 非正常完成是执行备注，不增加第六种用例结果；跳过/expectedFailure 不计成功。
+    # 执行状态备注（completed/skipped/expected_failure/interrupted/timed_out）；跳过与 expectedFailure 不计成功。
     execution: str = "completed"
     # 可选业务元数据（如 playbook_id、kb_refs、tags）与失败时的脱敏 HTTP 现场摘要。
     meta: dict = field(default_factory=dict)
@@ -137,7 +137,7 @@ class RunResult:
 
     @classmethod
     def from_dict(cls, data):
-        """严格读取 v2；拒绝版本、方法身份、事件计数或退出信息不一致的报告。"""
+        """严格解析 JSON 报告（schema_version=2），校验字段、方法身份、事件计数与退出码一致性。"""
         def keys(value, expected, optional=()):
             if not isinstance(value, dict):
                 raise ValueError("无效的结果字段")

@@ -3,10 +3,22 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+import re
 import tempfile
 import xml.etree.ElementTree as ET
 
 from xat.result import CaseRunState, RunResult
+
+# XML 1.0 禁止的控制字符与非字符码位（保留 \t、\n、\r）。
+_ILLEGAL_XML_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
+
+
+def _xml_safe(value: object) -> str:
+    text = str(value)
+    return _ILLEGAL_XML_RE.sub(
+        lambda m: f"\\x{ord(m.group(0)):02x}" if ord(m.group(0)) < 0x100 else "\ufffd",
+        text,
+    )
 
 
 def _split_case_id(case_id: str) -> tuple[str, str]:
@@ -23,7 +35,7 @@ def to_junit_xml(result: RunResult, *, suite_name: str = "xat") -> str:
     skipped = 0
     total = 0
 
-    suite = ET.Element("testsuite", name=suite_name)
+    suite = ET.Element("testsuite", name=_xml_safe(suite_name))
 
     for case in result.cases:
         total += 1
@@ -31,32 +43,42 @@ def to_junit_xml(result: RunResult, *, suite_name: str = "xat") -> str:
         node = ET.SubElement(
             suite,
             "testcase",
-            classname=classname,
-            name=name,
+            classname=_xml_safe(classname),
+            name=_xml_safe(name),
             time=f"{case.duration:.6f}",
         )
         if case.meta:
             props = ET.SubElement(node, "properties")
             for key, value in sorted(case.meta.items()):
                 text = ",".join(str(x) for x in value) if isinstance(value, (list, tuple)) else str(value)
-                ET.SubElement(props, "property", name=str(key), value=text)
+                ET.SubElement(props, "property", name=_xml_safe(key), value=_xml_safe(text))
 
         if case.state is None:
             skipped += 1
             reason = case.issues[0].message if case.issues else case.execution
-            ET.SubElement(node, "skipped", message=reason or case.execution)
+            ET.SubElement(node, "skipped", message=_xml_safe(reason or case.execution))
         elif case.state == CaseRunState.ASSERT_ERROR:
             failures += 1
             first = case.issues[0] if case.issues else None
             msg = first.message if first else "assertion failed"
-            elem = ET.SubElement(node, "failure", type=first.exception_type if first else "AssertionError", message=msg)
-            elem.text = "\n\n".join(i.traceback.rstrip() or i.message for i in case.issues)
+            elem = ET.SubElement(
+                node,
+                "failure",
+                type=_xml_safe(first.exception_type if first else "AssertionError"),
+                message=_xml_safe(msg),
+            )
+            elem.text = _xml_safe("\n\n".join(i.traceback.rstrip() or i.message for i in case.issues))
         elif case.state != CaseRunState.SUCCESS:
             errors += 1
             first = case.issues[0] if case.issues else None
             msg = first.message if first else case.state.name
-            elem = ET.SubElement(node, "error", type=case.state.name, message=msg)
-            elem.text = "\n\n".join(i.traceback.rstrip() or i.message for i in case.issues)
+            elem = ET.SubElement(
+                node,
+                "error",
+                type=_xml_safe(case.state.name),
+                message=_xml_safe(msg),
+            )
+            elem.text = _xml_safe("\n\n".join(i.traceback.rstrip() or i.message for i in case.issues))
 
     # 运行级/导入级/fixture 级错误一并体现在 JUnit XML 中，避免 CI 看板漏报。
     for issue in result.issues:
@@ -65,9 +87,15 @@ def to_junit_xml(result: RunResult, *, suite_name: str = "xat") -> str:
         total += 1
         errors += 1
         target = issue.target or issue.source_file or "run"
-        node = ET.SubElement(suite, "testcase", classname=f"xat.{issue.scope}", name=target, time="0.000000")
-        elem = ET.SubElement(node, "error", type=issue.code, message=issue.message)
-        elem.text = issue.traceback.rstrip() or issue.message
+        node = ET.SubElement(
+            suite,
+            "testcase",
+            classname=_xml_safe(f"xat.{issue.scope}"),
+            name=_xml_safe(target),
+            time="0.000000",
+        )
+        elem = ET.SubElement(node, "error", type=_xml_safe(issue.code), message=_xml_safe(issue.message))
+        elem.text = _xml_safe(issue.traceback.rstrip() or issue.message)
 
     suite.set("tests", str(total))
     suite.set("failures", str(failures))

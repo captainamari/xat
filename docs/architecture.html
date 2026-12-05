@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>xat 0.7.0 — 架构与执行流程图</title>
+  <title>xat 0.7.1 — 架构与执行流程图</title>
   <style>
     :root {
       --bg: #f8fafc;
@@ -100,7 +100,7 @@
 
     <section class="card">
       <div class="badges">
-        <span class="badge blue">xat 0.7.0</span>
+        <span class="badge blue">xat 0.7.1</span>
         <span class="badge green">Python 3.11+</span>
         <span class="badge">最小 HTTP / 契约业务测试框架</span>
         <span class="badge">静态架构与流程图（可离线打开）</span>
@@ -108,7 +108,7 @@
       <h1>xat 框架架构与并发执行全景图</h1>
       <p>
         xat 作为业务测试与上层 AI 测试工作流的底层执行与契约底座，采用“极简内核 + 业务扩展”分层设计：
-        提供契约请求拼装、Python 用例生命周期、方法级进程并发与超时监督、脱敏 HTTP 诊断、结构化 JSON v2 与标准 JUnit XML 导出。
+        提供契约请求拼装、Python 用例生命周期、方法级进程并发与超时监督、脱敏 HTTP 诊断、结构化 JSON 报告与标准 JUnit XML 导出。
       </p>
     </section>
 
@@ -186,7 +186,7 @@
           <text x="152" y="401" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--text)">_http_log.py（日志与凭证脱敏）</text>
 
           <rect x="288" y="376" width="236" height="40" rx="8" fill="var(--surface)" stroke="var(--green)" />
-          <text x="406" y="401" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--text)">result.py（JSON v2 + 失败现场）</text>
+          <text x="406" y="401" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--text)">result.py（JSON 报告 + 失败现场）</text>
 
           <rect x="542" y="376" width="236" height="40" rx="8" fill="var(--surface)" stroke="var(--green)" />
           <text x="660" y="401" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--text)">junit.py（CI JUnit XML 导出）</text>
@@ -254,7 +254,7 @@
           <rect x="884" y="40" width="158" height="96" rx="10" fill="var(--surface)" stroke="var(--green)" stroke-width="2" />
           <text x="963" y="66" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--green)">5. 多格式原子落盘</text>
           <text x="963" y="88" text-anchor="middle" font-size="12" fill="var(--text)">终端分类汇总表</text>
-          <text x="963" y="106" text-anchor="middle" font-size="12" fill="var(--muted)">JSON v2 (给 AI 诊断)</text>
+          <text x="963" y="106" text-anchor="middle" font-size="12" fill="var(--muted)">JSON 报告 (给 AI 诊断)</text>
           <text x="963" y="124" text-anchor="middle" font-size="12" fill="var(--muted)">JUnit XML (给 CI 看板)</text>
 
           <!-- Timeout & Crash Supervision Branch -->
@@ -282,7 +282,7 @@
         </div>
         <div class="mini">
           <h3>安全脱敏与每日回归</h3>
-          <p>控制台通过 <code>--redact-http</code> 脱敏，JSON v2 失败摘要默认脱敏；配合 <code>--tag regression</code> 与 <code>--junit-xml</code> 直接接入 Jenkins / GitHub Actions 每日回归。</p>
+          <p>控制台通过 <code>--redact-http</code> 脱敏，JSON 报告失败摘要默认脱敏；配合 <code>--tag regression</code> 与 <code>--junit-xml</code> 直接接入 Jenkins / GitHub Actions 每日回归。</p>
         </div>
       </div>
 

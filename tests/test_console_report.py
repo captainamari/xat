@@ -1,4 +1,4 @@
-"""新报告的可读性与方法执行日志顺序，实际启动 worker 验证。"""
+"""终端汇总表可读性与方法执行日志顺序回归测试。"""
 import io
 import json
 import os

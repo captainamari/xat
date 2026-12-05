@@ -1,6 +1,9 @@
-"""通用 HTTP 请求；业务协议由调用方构造和断言。"""
-import requests
+"""通用 HTTP 请求与可扩展客户端；业务协议由调用方构造和断言。"""
+from dataclasses import dataclass, field, replace
 import time
+from typing import Any, Protocol
+
+import requests
 
 from xat._http_log import HttpExchange
 
@@ -43,14 +46,10 @@ def request(method, url, *, params=None, json=None, data=None, headers=None,
     return response
 
 
-# 下面是可选的对象接口；上面的 request 保持 0.4.0 的参数、响应及异常语义。
-from dataclasses import dataclass, field, replace
-from typing import Any, Protocol
-
-
+# 可选的面向对象 HTTP 客户端与传输抽象。
 @dataclass
 class HttpRequest:
-    """一次本地 HTTP 调用的参数；不是远程引擎的序列化协议。"""
+    """一次本地 HTTP 请求的参数描述。"""
     method: str
     url: str
     params: Any = None

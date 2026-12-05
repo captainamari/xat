@@ -55,7 +55,7 @@ class HttpTests(unittest.TestCase):
         cls.server.server_close()
         cls.thread.join()
 
-    def test_json_headers_and_query_are_not_wrapped_in_a_company_protocol(self):
+    def test_json_headers_and_query_are_sent_as_plain_http(self):
         response = request("POST", self.url + "/echo", params={"page": 2},
                             json={"name": "alice"}, headers={"X-Key": "local-demo"})
         self.assertIsInstance(response, requests.Response)

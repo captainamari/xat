@@ -9,7 +9,13 @@ import unittest
 from xat._discovery import collect_files
 from xat._deadline import ProgressReporter
 from xat.log import configure_logging
-from xat._http_log import configure_http_logging, configure_http_redactor, default_redactor
+from xat._http_log import (
+    _compose_redactor,
+    _load_redactor_spec,
+    configure_http_logging,
+    configure_http_redactor,
+    default_redactor,
+)
 from xat.runner import RunRequest, _execute_files
 
 
@@ -17,10 +23,15 @@ def main():
     path, report, verbose, level, style, color, http_log, mode, case_id = sys.argv[1:]
     signal.signal(signal.SIGINT, signal.SIG_IGN)
     redact_http = os.environ.get("XAT_WORKER_REDACT_HTTP") == "1"
+    redactor_spec = os.environ.get("XAT_WORKER_REDACTOR", "").strip()
     keyword = os.environ.get("XAT_WORKER_KEYWORD") or None
     tags = tuple(json.loads(os.environ.get("XAT_WORKER_TAGS", "[]")))
     configure_http_logging(http_log)
-    configure_http_redactor(default_redactor if redact_http else None)
+    if redactor_spec:
+        custom_redactor = _load_redactor_spec(redactor_spec)
+        configure_http_redactor(_compose_redactor(custom_redactor) if redact_http else custom_redactor)
+    else:
+        configure_http_redactor(default_redactor if redact_http else None)
     configure_logging(level, style=style, color=color)
     options = RunRequest(paths=[path], verbose=verbose == "1", http_log=http_log,
                          case_timeout=float(os.environ.get("XAT_WORKER_CASE_TIMEOUT", "300")),

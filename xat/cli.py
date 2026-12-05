@@ -1,7 +1,7 @@
 """xatrun 命令行；数字退出码只在入口返回。"""
 import argparse
 
-# 保留已有发现函数的导入路径。
+# 导出发现与加载辅助函数，供调用方按需导入。
 from xat._discovery import collect, collect_files, discover, load_module, test_files
 
 
@@ -16,13 +16,13 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog="xatrun", description="HTTP 业务测试运行器")
     parser.add_argument("paths", nargs="+", help="一个或多个测试目录或 .py 文件")
     parser.add_argument("-c", "--concurrent", type=positive_int, default=1,
-                        help="最大并发任务数，默认 1；默认任务为一个测试方法，无固定上限 4")
+                        help="最大并发任务数，默认 1（默认按单个测试方法调度）")
     parser.add_argument("--case-timeout", type=float, default=300.0,
                         help="每方法执行时限（秒），默认 300，必须大于 0")
     parser.add_argument("--parallel-scope", choices=["case", "file"], default="case",
-                        help="并发调度粒度：默认 case（方法），file 保留文件内串行与共享 fixture")
+                        help="并发调度粒度：默认 case（按方法隔离），file（按文件隔离并保留文件内串行与共享 fixture）")
     parser.add_argument("-p", "--pattern", default="test*.py", help="目录发现模式，默认 test*.py")
-    parser.add_argument("-v", "--verbose", action="store_true", help="兼容参数；当前默认已显示场景说明和执行阶段")
+    parser.add_argument("-v", "--verbose", action="store_true", help="详细输出模式（默认已显示场景说明和执行阶段）")
     parser.add_argument("--log-level", default="INFO",
                      choices=["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"],
                      help="xat 日志级别，默认 INFO；执行边界和异常详情始终显示")

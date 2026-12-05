@@ -17,7 +17,7 @@ from xat._deadline import read_progress, timeout_report, mark_timeout
 from xat.result import CaseRunState, CaseResult, ErrorInfo, RunResult
 
 
-def run_parallel(files, options, *, report, stream):
+def run_parallel(files, options, *, report, stream, redactor_spec=""):
     started = time.perf_counter()
     level, style, color = options.log_level, options.log_style, options.color
     if color == "auto":
@@ -26,6 +26,7 @@ def run_parallel(files, options, *, report, stream):
     env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1",
                XAT_WORKER_CASE_TIMEOUT=str(options.case_timeout),
                XAT_WORKER_REDACT_HTTP="1" if options.redact_http else "0",
+               XAT_WORKER_REDACTOR=redactor_spec or "",
                XAT_WORKER_KEYWORD=options.keyword or "",
                XAT_WORKER_TAGS=json.dumps(list(options.tags), ensure_ascii=False))
     active, lock, stopped = set(), threading.Lock(), threading.Event()
@@ -64,6 +65,8 @@ def run_parallel(files, options, *, report, stream):
                 active.add(process)
             try:
                 progress_path = str(report_path) + ".progress"
+                observed_key = None
+                observed_started = None
                 while True:
                     try:
                         code = process.wait(timeout=0.02)
@@ -75,12 +78,22 @@ def run_parallel(files, options, *, report, stream):
                     if code is not None:
                         drain(final=True)
                         return code, None, progress
-                    if current and time.monotonic() - current['started'] >= options.case_timeout:
-                        # 再读取一次原子检查点，避免用上一方法的已过期进度终止新方法。
+                    if current is None:
+                        observed_key = None
+                        observed_started = None
+                        continue
+                    current_key = (current['case_id'], current['run_id'])
+                    if current_key != observed_key:
+                        observed_key = current_key
+                        observed_started = time.monotonic()
+                    if time.monotonic() - observed_started >= options.case_timeout:
+                        # 再读取一次原子检查点，避免用上一方法的已过期进度终止新方法，并获取最新诊断摘要。
                         latest = read_progress(progress_path, path, mode, case_id)
-                        if latest['active'] != current:
+                        latest_active = latest['active'] if latest else None
+                        if (latest_active is None
+                                or (latest_active['case_id'], latest_active['run_id']) != current_key):
                             continue
-                        elapsed = time.monotonic() - current['started']
+                        elapsed = time.monotonic() - observed_started
                         process.kill()
                         process.wait()
                         drain(final=True)
@@ -215,6 +228,10 @@ def run_parallel(files, options, *, report, stream):
                         if mode == 'case' and progress is not None:
                             elapsed = max(elapsed, progress['task_duration'])
                         if elapsed > options.case_timeout:
+                            if not case.http_exchanges and progress is not None:
+                                saved = (progress.get('case_exchanges') or {}).get(case.case_id)
+                                if saved:
+                                    case.http_exchanges = list(saved)
                             mark_timeout(child, case, options.case_timeout, elapsed)
                             issue_detail(stream, case.issues[-1], case=case, phase='CASE DEADLINE')
                     for case in child.cases:

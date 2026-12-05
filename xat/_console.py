@@ -76,7 +76,7 @@ def print_summary(report, stream, *, options=None, width=None):
     print(f'\n[运行汇总] xatrun 执行结果：{outcome}', file=stream)
     if options is not None:
         timeout = f"{options.case_timeout:g}" if type(options.case_timeout) in (int, float) else str(options.case_timeout)
-        print(f'调度：{"方法级" if options.parallel_scope == "case" else "文件级（兼容）"} · '
+        print(f'调度：{"方法级" if options.parallel_scope == "case" else "文件级"} · '
               f'并发：{options.concurrent} · 每方法时限：{timeout}s', file=stream)
     notes = [c for c in report.cases if c.state is None]
     print(f'方法结果：{len(report.cases)} · 成功：{len(report.successful_cases)} · '

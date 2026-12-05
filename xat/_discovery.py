@@ -47,7 +47,8 @@ def load_module(path):
             sys.path.insert(0, str(top))
         name = ".".join(path.relative_to(top).with_suffix("").parts)
         module = importlib.import_module(name)
-        if Path(module.__file__).resolve() != path:
+        module_file = getattr(module, "__file__", None)
+        if not module_file or Path(module_file).resolve() != path:
             raise ImportError("模块名冲突，请为业务包使用唯一名称：%s" % path)
         return module
     # 普通目录无需 __init__.py；不同目录的同名文件使用不同模块名。
@@ -101,8 +102,9 @@ def _matches_filters(test, identifier, *, keyword=None, tags=()):
         if keyword.lower() not in identifier.lower() and keyword.lower() not in playbook_id.lower():
             return False
     if tags:
-        case_tags = set(meta.get("tags", ()))
-        if not set(tags).issubset(case_tags):
+        case_tags = {t.strip() for t in meta.get("tags", ()) if isinstance(t, str)}
+        wanted_tags = {t.strip() for t in tags if isinstance(t, str) and t.strip()}
+        if not wanted_tags.issubset(case_tags):
             return False
     return True
 

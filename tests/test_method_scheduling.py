@@ -37,7 +37,7 @@ class MethodSchedulingTests(unittest.TestCase):
         self.assertEqual(proc.returncode, result.exit_code, proc.stderr)
         return result, proc
 
-    def test_single_file_methods_overlap_and_concurrency_can_exceed_four(self):
+    def test_single_file_methods_overlap_at_configured_concurrency(self):
         source = '''
 import json, os, time
 from pathlib import Path

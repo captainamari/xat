@@ -241,3 +241,54 @@ class HttpLoggingBehaviorTests(unittest.TestCase):
         send.assert_called_once()
         self.assertEqual(self.output.getvalue().count('[REQUEST BEGIN]'), 1)
         self.assertEqual(self.output.getvalue().count('[RESPONSE BEGIN]'), 1)
+
+    def test_value_expands_mapping_subclasses_sanitizes_nan_and_parses_response_once(self):
+        from enum import IntEnum
+        from requests.structures import CaseInsensitiveDict
+        from xat import CaseContext
+        import xat._http_log as http_log
+
+        class Code(IntEnum):
+            OK = 200
+
+        converted = http_log._value({
+            'ctx': CaseContext(user='alice'),
+            'hdr': CaseInsensitiveDict({'X-Id': '1'}),
+            'code': Code.OK,
+            'nan': float('nan'),
+            'inf': float('inf'),
+        })
+        self.assertEqual(converted['ctx'], {'user': 'alice'})
+        self.assertEqual(converted['hdr'], {'X-Id': '1'})
+        self.assertEqual(converted['code'], 200)
+        self.assertEqual(converted['nan'], 'nan')
+        self.assertEqual(converted['inf'], 'inf')
+        # 序列化不允许 NaN 时不抛异常
+        json.dumps(converted, allow_nan=False)
+
+        response = self.response()
+        with patch.object(http_log.HttpExchange, '_extract_response_body',
+                          wraps=http_log.HttpExchange._extract_response_body, autospec=True) as extract:
+            with patch('xat.http.requests.request', return_value=response):
+                token = http_log.case_exchanges.set([])
+                try:
+                    request('GET', response.url)
+                finally:
+                    http_log.case_exchanges.reset(token)
+        self.assertEqual(extract.call_count, 1)
+
+    def test_redacted_console_error_masks_embedded_url_secrets(self):
+        from xat import configure_http_redactor, default_redactor
+        import xat._http_log as http_log
+
+        prev = http_log._redactor
+        self.addCleanup(lambda: configure_http_redactor(prev))
+        configure_http_redactor(default_redactor)
+        error = requests.ConnectionError('failed https://u:pw123@example.test/api?token=err-tok&ok=1')
+        with patch('xat.http.requests.request', side_effect=error):
+            with self.assertRaises(requests.ConnectionError):
+                request('GET', 'https://u:pw123@example.test/api?token=err-tok&ok=1')
+        logged = self.output.getvalue()
+        self.assertNotIn('pw123', logged)
+        self.assertNotIn('err-tok', logged)
+        self.assertIn('ok=1', logged)

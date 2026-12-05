@@ -1,4 +1,5 @@
 """只收集 unittest 执行事实；不推断 HTTP 或业务报文是否成功。"""
+from collections import deque
 import sys
 import time
 import traceback
@@ -7,7 +8,7 @@ import unittest
 from xat.case import get_case_meta
 from xat.result import CaseResult, CaseRunState, ErrorInfo
 from xat._console import case_context, case_start, case_end, event, issue_detail
-from xat._http_log import case_exchanges
+from xat._http_log import _MAX_EXCHANGES_PER_CASE, case_exchange_hook, case_exchanges
 
 
 class StructuredResult(unittest.TextTestResult):
@@ -17,6 +18,7 @@ class StructuredResult(unittest.TextTestResult):
         self.showAll = self.dots = False
         self._context_token = None
         self._exchanges_token = None
+        self._exchange_hook_token = None
         self._active_exchanges = None
         self.report = report
         self._active = self._case = None
@@ -24,6 +26,11 @@ class StructuredResult(unittest.TextTestResult):
         self._phase = None
         self.defer_end = False
         self.case_timeout = 300
+
+    def _on_exchange(self):
+        if self._case is not None and self._active_exchanges is not None:
+            self._case.http_exchanges = list(self._active_exchanges)
+            self._publish("exchange")
 
     def startTest(self, test):
         super().startTest(test)
@@ -37,8 +44,10 @@ class StructuredResult(unittest.TextTestResult):
                 self._case.case_run_id = test._xat_run_id
             self.report.cases.append(self._case)
             self._context_token = case_context.set((self._case.case_id, self._case.case_run_id))
-            self._active_exchanges = []
+            self._active_exchanges = deque(maxlen=_MAX_EXCHANGES_PER_CASE)
             self._exchanges_token = case_exchanges.set(self._active_exchanges)
+            hook = self._on_exchange if getattr(self, "progress", None) is not None else None
+            self._exchange_hook_token = case_exchange_hook.set(hook)
             test._xat_result = self
             self._phase = None
             self._publish("start")
@@ -50,14 +59,24 @@ class StructuredResult(unittest.TextTestResult):
                 if isinstance(sys.exc_info()[1], KeyboardInterrupt):
                     self._case.state = CaseRunState.SYSTEM_ERROR
                     self._case.execution = "interrupted"
-                if self._active_exchanges and self._case.state not in (None, CaseRunState.SUCCESS):
-                    self._case.http_exchanges = list(self._active_exchanges)
                 self._case.duration = time.perf_counter() - self._started
+                if self._active_exchanges and (
+                    self._case.state not in (None, CaseRunState.SUCCESS)
+                    or self._case.duration > self.case_timeout
+                ):
+                    self._case.http_exchanges = list(self._active_exchanges)
+                else:
+                    self._case.http_exchanges = []
+                if self._active_exchanges and getattr(self, "progress", None) is not None:
+                    self.progress.record_exchanges(self._case.case_id, list(self._active_exchanges))
                 self._publish("stop")
                 if not self.defer_end and self._case.duration <= self.case_timeout:
                     case_end(self.stream, self._case)
         finally:
             test._xat_result = None
+            if self._exchange_hook_token is not None:
+                case_exchange_hook.reset(self._exchange_hook_token)
+                self._exchange_hook_token = None
             if self._exchanges_token is not None:
                 case_exchanges.reset(self._exchanges_token)
                 self._exchanges_token = None
@@ -122,8 +141,7 @@ class StructuredResult(unittest.TextTestResult):
 
     def addError(self, test, err):
         super().addError(test, err)
-        state = self._error_state(err)
-        self._event(test, state, "timeout_error" if state == CaseRunState.TIMEOUT_ERROR else "script_error", "error", err=err)
+        self._event(test, self._error_state(err), "script_error", "error", err=err)
 
     def addSkip(self, test, reason):
         super().addSkip(test, reason)
