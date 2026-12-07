@@ -47,8 +47,74 @@ print(result.exit_code, result.counts)
    - 修改环境变量、模块全局变量或字典统一使用 `pytest` 内置 `monkeypatch` fixture（用例结束自动还原）。
    - HTTP Session/Cookie 隔离使用默认函数级 `xat_client`；仅在显式需要跨用例复用连接与登录态时使用 `xat_session_client`。
 
-## 4. JSON 报告格式（`schema_version=3`）与 HTTP 现场
+## 4. JSON 报告格式（`schema_version=3`）、退出码与 HTTP 现场
 
 - `case_id` 直接采用标准 pytest `nodeid`（如 `demo/test_rules.py::test_order_within_limit[at_limit]`）。
 - `counts` 直接统计：`total`、`passed`、`assert_error`、`connect_error`、`script_error`、`system_error`、`skipped`。
 - **HTTP 现场原样保留**：默认不做脱敏（方便部门内部直接复制请求头/报文复现排障）；仅失败用例保留最近 20 条 `http_exchanges`，通过用例置空 `[]` 防报告膨胀。若后续有安全扫描或云端 LLM 接入需要，可按需调用 `configure_http_redactor(fn)` 挂载自定义过滤函数。
+- **退出码**：沿用 `pytest` 标准退出码（`0` 全部通过、`1` 存在失败、`2` 运行中断、`3` 内部错误、`4` 参数错误、`5` 未收集到用例）。
+
+```json
+{
+  "schema_version": 3,
+  "run_id": "...",
+  "complete": true,
+  "duration": 0.42,
+  "exit_code": 1,
+  "counts": {
+    "total": 2,
+    "passed": 1,
+    "assert_error": 1,
+    "connect_error": 0,
+    "script_error": 0,
+    "system_error": 0,
+    "skipped": 0
+  },
+  "cases": [
+    {
+      "case_id": "examples/contract_onboarding/test_orders_contract.py::test_create_order",
+      "state": "ASSERT_ERROR",
+      "source_file": "examples/contract_onboarding/test_orders_contract.py",
+      "duration": 0.08,
+      "execution": "completed",
+      "case_run_id": "...",
+      "meta": {
+        "playbook_id": "PB-ORD-001",
+        "kb_refs": ["KB-ORD-CREATE-01"],
+        "tags": ["orders", "smoke"]
+      },
+      "issues": [
+        {
+          "code": "assertion_failed",
+          "message": "assert 100 == 300",
+          "state": "ASSERT_ERROR",
+          "phase": "call",
+          "exception_type": "builtins.AssertionError",
+          "traceback": "...",
+          "target": "examples/contract_onboarding/test_orders_contract.py::test_create_order"
+        }
+      ],
+      "http_exchanges": [
+        {
+          "http_id": "a1b2c3d4e5f6",
+          "method": "POST",
+          "url": "http://127.0.0.1:8080/orders",
+          "headers": {"Authorization": "Bearer demo-internal-token"},
+          "request_body": {"sku": "A-1", "qty": 3},
+          "status_code": 201,
+          "response_body": {"id": "...", "qty": 3, "total": 100},
+          "duration": 0.012
+        }
+      ]
+    }
+  ],
+  "issues": []
+}
+```
+
+## 5. `HttpClient` 扩展与日志
+
+- **函数式请求**：`request("POST", url, json=...)` 返回原生 `requests.Response`，4xx/5xx 原样返回不抛异常。
+- **客户端扩展**：继承 `HttpClient(base_url=..., headers=..., timeout=10)`，覆写 `prepare_request()`（统一签名/鉴权）与 `wrap_response()`（业务响应视图），支持 `get`/`post`/`put`/`patch`/`delete` 便捷方法；参考 [demo/client_example.py](../demo/client_example.py)。
+- **业务日志**：通过 `from xat import get_logger` 记录业务日志（自动附带当前 `case=` nodeid），通过 `--xat-log-level DEBUG` 控制级别，不修改 root logger。
+

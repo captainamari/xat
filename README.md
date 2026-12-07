@@ -169,3 +169,7 @@ docs/                 契约指南、运行与报告规范、静态架构图
 ```bash
 pytest -v
 ```
+
+## 许可证
+
+本项目采用 [MIT License](LICENSE)。
