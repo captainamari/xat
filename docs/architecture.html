@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>xat 2.0 — 基于 pytest 底座的架构与执行全景图</title>
+  <title>xat 0.8.0 — 基于 pytest 底座的架构与执行全景图</title>
   <style>
     :root {
       --bg: #f8fafc; --surface: #ffffff; --surface-alt: #f1f5f9;
@@ -55,21 +55,21 @@
   <div class="container">
     <section class="card">
       <div class="badges">
-        <span class="badge blue">xat 2.0.0</span>
+        <span class="badge blue">xat 0.8.0</span>
         <span class="badge green">pytest 8+ / xdist / timeout</span>
         <span class="badge">Python 3.11+</span>
         <span class="badge">零冗余依赖 · 插件化契约测试底座</span>
       </div>
-      <h1>xat 2.0 框架架构与并发归因全景图</h1>
+      <h1>xat 0.8.0 框架架构与并发归因全景图</h1>
       <p>
-        xat 2.0 以 <code>pytest</code> 为标准测试微内核，通过 <code>pytest11</code> 原生插件聚焦“契约模板与类型校验 + ContextVar 原样 HTTP 抓包 + 按责任归属划分的新五态归因 + xdist 常驻进程池并发聚合”。
+        xat 0.8.0 以 <code>pytest</code> 为标准测试微内核，通过 <code>pytest11</code> 原生插件聚焦“契约模板与类型校验 + ContextVar 原样 HTTP 抓包 + 按责任归属划分的新五态归因 + xdist 常驻进程池并发聚合”。
       </p>
     </section>
 
     <section class="card">
       <h2>1. 分层模块架构图</h2>
       <div class="svg-wrap">
-        <svg viewBox="0 0 1060 440" role="img" aria-label="xat 2.0 分层架构图">
+        <svg viewBox="0 0 1060 440" role="img" aria-label="xat 0.8.0 分层架构图">
           <rect x="16" y="14" width="1028" height="82" rx="12" fill="var(--indigo-bg)" stroke="var(--indigo)" stroke-width="1.5" />
           <text x="34" y="38" font-size="13" font-weight="700" fill="var(--indigo)">L1 接入与调用层</text>
           <rect x="34" y="48" width="230" height="36" rx="8" fill="var(--surface)" stroke="var(--indigo)" />

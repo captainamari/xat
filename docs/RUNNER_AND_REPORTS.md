@@ -38,7 +38,7 @@ print(result.exit_code, result.counts)
 
 ## 3. 并发下的数据恢复与状态隔离
 
-`xat 2.0` 依托 `pytest-xdist` 常驻 Worker 池提供高吞吐并发，按以下两条简单约定即可确保用例间零污染：
+`xat 0.8.0` 依托 `pytest-xdist` 常驻 Worker 池提供高吞吐并发，按以下两条简单约定即可确保用例间零污染：
 
 1. **外部业务数据恢复**：
    - 使用内置 `cleanup` fixture（`cleanup.add(delete_fn, resource_id)`）或自定义 `yield` fixture，无论断言成功、失败还是部分构造报错，均按 **LIFO 逆序**自动执行清理。

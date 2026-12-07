@@ -1,4 +1,4 @@
-# xat 2.0：基于 pytest 底座的轻量 HTTP 与契约业务测试框架
+# xat 0.8.0：基于 pytest 底座的轻量 HTTP 与契约业务测试框架
 
 `xat` 是面向接口回归与上层 AI 测试工作流（如 `ai-test-workflow`）的轻量契约业务测试框架，以 **`pytest` + `pytest-xdist` + `pytest-timeout`** 为标准底座，通过 `pytest11` 原生插件提供契约模板校验、HTTP 抓包、资源清理与新五态归因报告。
 

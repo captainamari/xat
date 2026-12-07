@@ -1,4 +1,4 @@
-"""xat 2.0：基于 pytest 底座的轻量 HTTP 与契约业务测试框架。
+"""xat 0.8.0：基于 pytest 底座的轻量 HTTP 与契约业务测试框架。
 
 PYTEST_DONT_REWRITE
 """

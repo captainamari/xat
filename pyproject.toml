@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "xat"
-version = "2.0.0"
+version = "0.8.0"
 description = "基于 pytest 底座的轻量 HTTP 与契约业务测试框架"
 readme = "README.md"
 requires-python = ">=3.11"
