@@ -12,7 +12,13 @@
         "sku",
         "qty",
         "total"
-      ]
+      ],
+      "response_types": {
+        "id": "str",
+        "sku": "str",
+        "qty": "int",
+        "total": "int"
+      }
     }
   }
 }

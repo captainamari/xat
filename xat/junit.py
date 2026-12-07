@@ -1,4 +1,4 @@
-"""将 RunResult 导出为标准 JUnit XML，便于接入 CI 与每日回归看板。"""
+"""将 RunResult 导出为标准 JUnit XML，便于接入 CI 看板。"""
 from __future__ import annotations
 
 import os
@@ -9,7 +9,6 @@ import xml.etree.ElementTree as ET
 
 from xat.result import CaseRunState, RunResult
 
-# XML 1.0 禁止的控制字符与非字符码位（保留 \t、\n、\r）。
 _ILLEGAL_XML_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
 
 
@@ -21,10 +20,13 @@ def _xml_safe(value: object) -> str:
     )
 
 
-def _split_case_id(case_id: str) -> tuple[str, str]:
+def _split_nodeid(case_id: str) -> tuple[str, str]:
+    if "::" in case_id:
+        prefix, name = case_id.split("::", 1)
+        classname = prefix.removesuffix(".py").replace("/", ".").replace("\\", ".")
+        return classname, name.replace("::", ".")
     if "." in case_id:
-        classname, name = case_id.rsplit(".", 1)
-        return classname, name
+        return case_id.rsplit(".", 1)
     return "xat", case_id
 
 
@@ -39,7 +41,7 @@ def to_junit_xml(result: RunResult, *, suite_name: str = "xat") -> str:
 
     for case in result.cases:
         total += 1
-        classname, name = _split_case_id(case.case_id)
+        classname, name = _split_nodeid(case.case_id)
         node = ET.SubElement(
             suite,
             "testcase",
@@ -64,7 +66,7 @@ def to_junit_xml(result: RunResult, *, suite_name: str = "xat") -> str:
             elem = ET.SubElement(
                 node,
                 "failure",
-                type=_xml_safe(first.exception_type if first else "AssertionError"),
+                type=_xml_safe(first.exception_type if first and first.exception_type else "ASSERT_ERROR"),
                 message=_xml_safe(msg),
             )
             elem.text = _xml_safe("\n\n".join(i.traceback.rstrip() or i.message for i in case.issues))
@@ -80,17 +82,16 @@ def to_junit_xml(result: RunResult, *, suite_name: str = "xat") -> str:
             )
             elem.text = _xml_safe("\n\n".join(i.traceback.rstrip() or i.message for i in case.issues))
 
-    # 运行级/导入级/fixture 级错误一并体现在 JUnit XML 中，避免 CI 看板漏报。
     for issue in result.issues:
         if issue.state is None or issue.state == CaseRunState.SUCCESS:
             continue
         total += 1
         errors += 1
-        target = issue.target or issue.source_file or "run"
+        target = issue.target or "run"
         node = ET.SubElement(
             suite,
             "testcase",
-            classname=_xml_safe(f"xat.{issue.scope}"),
+            classname=_xml_safe(f"xat.{issue.phase}"),
             name=_xml_safe(target),
             time="0.000000",
         )
@@ -110,7 +111,8 @@ def to_junit_xml(result: RunResult, *, suite_name: str = "xat") -> str:
 def write_junit_xml(result: RunResult, path: str | os.PathLike, *, suite_name: str = "xat") -> None:
     content = to_junit_xml(result, suite_name=suite_name)
     target = Path(path)
-    fd, temporary = tempfile.mkstemp(prefix=".xatrun-junit-", suffix=".xml", dir=target.parent)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix=".xat-junit-", suffix=".xml", dir=target.parent)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as stream:
             stream.write(content)

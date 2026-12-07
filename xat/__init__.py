@@ -1,23 +1,56 @@
-"""轻量业务接口与契约测试框架。"""
-from xat.http import request, HttpRequest, HttpResponse, HttpClient, HttpTransport, RequestsTransport
-from xat.case import BaseCase, CaseContext, case_meta, get_case_meta, is_case_class
-from xat.log import configure_logging, get_logger, logger
-from xat.cache import memoize
-from xat.json_view import JsonView
-from xat.contract import OMIT, ContractError, ContractProvider, JsonTemplateProvider
-from xat.wait import wait_until
+"""xat 2.0：基于 pytest 底座的轻量 HTTP 与契约业务测试框架。
+
+PYTEST_DONT_REWRITE
+"""
+from xat.contract import (
+    OMIT,
+    ContractError,
+    ContractProvider,
+    JsonTemplateProvider,
+    RequestContractError,
+    ResponseContractError,
+    validate_pydantic,
+)
+from xat.http import HttpClient, HttpRequest, HttpResponse, HttpTransport, RequestsTransport, request
+from xat.http_capture import configure_http_logging, configure_http_redactor, get_current_exchanges
 from xat.junit import to_junit_xml, write_junit_xml
-from xat.result import CaseRunState, ErrorInfo, CaseResult, RunResult
+from xat.log import configure_logging, get_logger, logger
+from xat.meta import case_meta, extract_case_meta
+from xat.result import CaseResult, CaseRunState, ErrorInfo, RunResult
 from xat.runner import RunRequest, run
-from xat._http_log import configure_http_logging, configure_http_redactor, default_redactor
+from xat.wait import WaitTimeoutError, async_wait_until, wait_until
 
 __all__ = [
-    "request", "HttpRequest", "HttpResponse", "HttpClient", "HttpTransport", "RequestsTransport",
-    "BaseCase", "CaseContext", "case_meta", "get_case_meta", "is_case_class",
-    "configure_logging", "get_logger", "logger",
-    "configure_http_logging", "configure_http_redactor", "default_redactor",
-    "memoize", "JsonView",
-    "OMIT", "ContractError", "ContractProvider", "JsonTemplateProvider",
-    "wait_until", "to_junit_xml", "write_junit_xml",
-    "CaseRunState", "ErrorInfo", "CaseResult", "RunResult", "RunRequest", "run",
+    "OMIT",
+    "ContractError",
+    "RequestContractError",
+    "ResponseContractError",
+    "ContractProvider",
+    "JsonTemplateProvider",
+    "validate_pydantic",
+    "request",
+    "HttpRequest",
+    "HttpResponse",
+    "HttpClient",
+    "HttpTransport",
+    "RequestsTransport",
+    "configure_http_logging",
+    "configure_http_redactor",
+    "get_current_exchanges",
+    "configure_logging",
+    "get_logger",
+    "logger",
+    "case_meta",
+    "extract_case_meta",
+    "wait_until",
+    "async_wait_until",
+    "WaitTimeoutError",
+    "CaseRunState",
+    "ErrorInfo",
+    "CaseResult",
+    "RunResult",
+    "RunRequest",
+    "run",
+    "to_junit_xml",
+    "write_junit_xml",
 ]

@@ -1,49 +1,37 @@
-"""一个测试方法对应一个场景；每次独立准备并回收资源。"""
-from .helpers import OrderCase, create_order
+"""参数化业务规则测试：使用 pytest.mark.parametrize 替代重复样板方法。"""
+import pytest
+from xat import case_meta
 
 
-class RequiredAndTypeTests(OrderCase):
-    def assert_rejected(self, **fields):
-        response = create_order(self.context["base_url"], **fields)
-        self.assertEqual(response.status_code, 400, response.text)
-        self.assertIn("qty", response.json()["error"])
-
-    def test_missing_quantity(self):
-        """数量是必填字段。"""
-        self.assert_rejected(sku="A-1")
-
-    def test_null_quantity(self):
-        """数量不能为 null。"""
-        self.assert_rejected(qty=None)
-
-    def test_negative_quantity(self):
-        """负数不能创建订单。"""
-        self.assert_rejected(qty=-1)
-
-    def test_string_quantity(self):
-        """字符串不能代替整数。"""
-        self.assert_rejected(qty="2")
+@pytest.mark.parametrize(
+    "payload",
+    [
+        pytest.param({"sku": "A-1"}, id="missing_qty"),
+        pytest.param({"qty": None}, id="null_qty"),
+        pytest.param({"qty": -1}, id="negative_qty"),
+        pytest.param({"qty": "2"}, id="string_qty"),
+    ],
+)
+@case_meta(tags=("orders", "negative"))
+def test_invalid_qty_rejected(order_api, payload):
+    resp = order_api.create(**payload)
+    assert resp.status_code == 400, resp.text
+    assert "qty" in resp.json()["error"]
 
 
-class OrderLimitTests(OrderCase):
-    def assert_accepted(self, quantity):
-        response = create_order(self.context["base_url"], qty=quantity)
-        self.assertEqual(response.status_code, 201, response.text)
-        order = response.json()
-        self.addCleanup(self.delete_order, order["id"])
-        self.assertEqual(order["qty"], quantity)
-        self.assertEqual(order["total"], quantity * 100)
+@pytest.mark.parametrize("qty", [4, 5], ids=["below_limit", "at_limit"])
+@case_meta(tags=("orders", "boundary"))
+def test_order_within_limit(order_api, cleanup, qty):
+    resp = order_api.create(qty=qty)
+    assert resp.status_code == 201, resp.text
+    order = resp.json()
+    cleanup.add(order_api.delete, order["id"])
+    assert order["qty"] == qty
+    assert order["total"] == qty * 100
 
-    def test_below_order_limit(self):
-        """单笔限购 5 件，购买 4 件允许。"""
-        self.assert_accepted(4)
 
-    def test_at_order_limit(self):
-        """单笔限购 5 件，购买 5 件允许。"""
-        self.assert_accepted(5)
-
-    def test_above_order_limit(self):
-        """购买 6 件返回业务错误。"""
-        response = create_order(self.context["base_url"], qty=6)
-        self.assertEqual(response.status_code, 400, response.text)
-        self.assertIn("must not exceed 5", response.json()["error"])
+@case_meta(tags=("orders", "boundary", "negative"))
+def test_order_above_limit_rejected(order_api):
+    resp = order_api.create(qty=6)
+    assert resp.status_code == 400, resp.text
+    assert "must not exceed 5" in resp.json()["error"]

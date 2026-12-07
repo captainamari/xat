@@ -3,74 +3,43 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>xat 0.7.1 — 架构与执行流程图</title>
+  <title>xat 2.0 — 基于 pytest 底座的架构与执行全景图</title>
   <style>
     :root {
-      --bg: #f8fafc;
-      --surface: #ffffff;
-      --surface-alt: #f1f5f9;
-      --border: #cbd5e1;
-      --border-soft: #e2e8f0;
-      --text: #0f172a;
-      --muted: #475569;
-      --blue: #2563eb;
-      --blue-bg: #eff6ff;
-      --indigo: #4f46e5;
-      --indigo-bg: #eef2ff;
-      --green: #059669;
-      --green-bg: #ecfdf5;
-      --amber: #d97706;
-      --amber-bg: #fffbeb;
-      --rose: #e11d48;
-      --rose-bg: #fff1f2;
+      --bg: #f8fafc; --surface: #ffffff; --surface-alt: #f1f5f9;
+      --border: #cbd5e1; --border-soft: #e2e8f0;
+      --text: #0f172a; --muted: #475569;
+      --blue: #2563eb; --blue-bg: #eff6ff;
+      --indigo: #4f46e5; --indigo-bg: #eef2ff;
+      --green: #059669; --green-bg: #ecfdf5;
+      --amber: #d97706; --amber-bg: #fffbeb;
+      --rose: #e11d48; --rose-bg: #fff1f2;
       --code-bg: #f1f5f9;
     }
     @media (prefers-color-scheme: dark) {
       :root {
-        --bg: #0b1120;
-        --surface: #111827;
-        --surface-alt: #1e293b;
-        --border: #334155;
-        --border-soft: #1f2937;
-        --text: #f1f5f9;
-        --muted: #94a3b8;
-        --blue: #60a5fa;
-        --blue-bg: #172554;
-        --indigo: #818cf8;
-        --indigo-bg: #1e1b4b;
-        --green: #34d399;
-        --green-bg: #064e3b;
-        --amber: #fbbf24;
-        --amber-bg: #451a03;
-        --rose: #fb7185;
-        --rose-bg: #4c0519;
+        --bg: #0b1120; --surface: #111827; --surface-alt: #1e293b;
+        --border: #334155; --border-soft: #1f2937;
+        --text: #f1f5f9; --muted: #94a3b8;
+        --blue: #60a5fa; --blue-bg: #172554;
+        --indigo: #818cf8; --indigo-bg: #1e1b4b;
+        --green: #34d399; --green-bg: #064e3b;
+        --amber: #fbbf24; --amber-bg: #451a03;
+        --rose: #fb7185; --rose-bg: #4c0519;
         --code-bg: #1e293b;
       }
     }
     * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      padding: 28px 18px 48px;
-      background: var(--bg);
-      color: var(--text);
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-      line-height: 1.6;
-    }
+    body { margin: 0; padding: 28px 18px 48px; background: var(--bg); color: var(--text);
+           font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; line-height: 1.6; }
     .container { max-width: 1120px; margin: 0 auto; display: flex; flex-direction: column; gap: 22px; }
-    .card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 22px 24px;
-    }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 22px 24px; }
     h1 { margin: 0 0 6px; font-size: 24px; }
-    h2 { margin: 0 0 12px; font-size: 18px; display: flex; align-items: center; gap: 8px; }
+    h2 { margin: 0 0 12px; font-size: 18px; }
     p { margin: 6px 0; color: var(--muted); font-size: 14px; }
     .badges { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
-    .badge {
-      font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px;
-      border: 1px solid var(--border); background: var(--surface-alt); color: var(--text);
-    }
+    .badge { font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px;
+             border: 1px solid var(--border); background: var(--surface-alt); color: var(--text); }
     .badge.blue { border-color: var(--blue); background: var(--blue-bg); color: var(--blue); }
     .badge.green { border-color: var(--green); background: var(--green-bg); color: var(--green); }
     .svg-wrap { overflow-x: auto; padding: 8px 0; }
@@ -78,232 +47,97 @@
     table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; }
     th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border-soft); vertical-align: top; }
     th { color: var(--muted); font-weight: 600; background: var(--surface-alt); }
-    code {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      font-size: 12px; padding: 2px 5px; border-radius: 5px; background: var(--code-bg);
-    }
-    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
-    .mini {
-      background: var(--surface-alt); border: 1px solid var(--border-soft);
-      border-radius: 10px; padding: 14px;
-    }
-    .mini h3 { margin: 0 0 6px; font-size: 14px; }
-    .mini p { margin: 0; font-size: 13px; }
-    @media print {
-      body { background: #fff; padding: 0; }
-      .card { break-inside: avoid; box-shadow: none; }
-    }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+           font-size: 12px; padding: 2px 5px; border-radius: 5px; background: var(--code-bg); }
   </style>
 </head>
 <body>
   <div class="container">
-
     <section class="card">
       <div class="badges">
-        <span class="badge blue">xat 0.7.1</span>
-        <span class="badge green">Python 3.11+</span>
-        <span class="badge">最小 HTTP / 契约业务测试框架</span>
-        <span class="badge">静态架构与流程图（可离线打开）</span>
+        <span class="badge blue">xat 2.0.0</span>
+        <span class="badge green">pytest 8+ / xdist / timeout</span>
+        <span class="badge">Python 3.11+</span>
+        <span class="badge">零冗余依赖 · 插件化契约测试底座</span>
       </div>
-      <h1>xat 框架架构与并发执行全景图</h1>
+      <h1>xat 2.0 框架架构与并发归因全景图</h1>
       <p>
-        xat 作为业务测试与上层 AI 测试工作流的底层执行与契约底座，采用“极简内核 + 业务扩展”分层设计：
-        提供契约请求拼装、Python 用例生命周期、方法级进程并发与超时监督、脱敏 HTTP 诊断、结构化 JSON 报告与标准 JUnit XML 导出。
+        xat 2.0 以 <code>pytest</code> 为标准测试微内核，通过 <code>pytest11</code> 原生插件聚焦“契约模板与类型校验 + ContextVar 原样 HTTP 抓包 + 按责任归属划分的新五态归因 + xdist 常驻进程池并发聚合”。
       </p>
     </section>
 
-    <!-- Diagram 1: Layered Architecture -->
     <section class="card">
       <h2>1. 分层模块架构图</h2>
-      <p>自顶向下分为「业务接入与上层工作流 → 公开 API 与契约层 → 并发调度与进程隔离内核 → 可观测与报告输出」四层。</p>
       <div class="svg-wrap">
-        <svg viewBox="0 0 1060 440" role="img" aria-label="xat 分层架构图">
-          <!-- Layer 1: Callers -->
+        <svg viewBox="0 0 1060 440" role="img" aria-label="xat 2.0 分层架构图">
           <rect x="16" y="14" width="1028" height="82" rx="12" fill="var(--indigo-bg)" stroke="var(--indigo)" stroke-width="1.5" />
-          <text x="34" y="38" font-size="13" font-weight="700" fill="var(--indigo)">上层消费方 / 业务测试工程</text>
+          <text x="34" y="38" font-size="13" font-weight="700" fill="var(--indigo)">L1 接入与调用层</text>
           <rect x="34" y="48" width="230" height="36" rx="8" fill="var(--surface)" stroke="var(--indigo)" />
-          <text x="149" y="71" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--text)">ai-test-workflow 生成脚本</text>
+          <text x="149" y="71" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--text)">ai-test-workflow 生成用例</text>
           <rect x="282" y="48" width="230" height="36" rx="8" fill="var(--surface)" stroke="var(--indigo)" />
-          <text x="397" y="71" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--text)">团队手写 BaseCase 回归集</text>
+          <text x="397" y="71" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--text)">极简 xatrun (6短参数+透传)</text>
           <rect x="530" y="48" width="235" height="36" rx="8" fill="var(--surface)" stroke="var(--indigo)" />
-          <text x="647" y="71" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--text)">CLI 入口：xatrun / python -m xat</text>
+          <text x="647" y="71" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--text)">原生 pytest / IDE 断点调试</text>
           <rect x="783" y="48" width="243" height="36" rx="8" fill="var(--surface)" stroke="var(--indigo)" />
-          <text x="904" y="71" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--text)">Python API：run(RunRequest)</text>
+          <text x="904" y="71" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--text)">Python API: run(RunRequest)</text>
 
-          <!-- Layer 2: Public Authoring & Contract API -->
           <rect x="16" y="114" width="1028" height="96" rx="12" fill="var(--blue-bg)" stroke="var(--blue)" stroke-width="1.5" />
-          <text x="34" y="138" font-size="13" font-weight="700" fill="var(--blue)">公开编写与契约层（xat 公开 API）</text>
+          <text x="34" y="138" font-size="13" font-weight="700" fill="var(--blue)">L2 领域核心层（零额外重依赖，schema/async/proto 可选 extra）</text>
+          <rect x="34" y="150" width="236" height="48" rx="8" fill="var(--surface)" stroke="var(--blue)" />
+          <text x="152" y="170" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--text)">xat/contract.py</text>
+          <text x="152" y="188" text-anchor="middle" font-size="12" fill="var(--muted)">ContractProvider / OMIT / 类型&amp;嵌套校验</text>
+          <rect x="288" y="150" width="236" height="48" rx="8" fill="var(--surface)" stroke="var(--blue)" />
+          <text x="406" y="170" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--text)">xat/http.py</text>
+          <text x="406" y="188" text-anchor="middle" font-size="12" fill="var(--muted)">request / HttpClient (base_url / Session)</text>
+          <rect x="542" y="150" width="236" height="48" rx="8" fill="var(--surface)" stroke="var(--blue)" />
+          <text x="660" y="170" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--text)">xat/wait.py</text>
+          <text x="660" y="188" text-anchor="middle" font-size="12" fill="var(--muted)">wait_until / async_wait_until</text>
+          <rect x="796" y="150" width="230" height="48" rx="8" fill="var(--surface)" stroke="var(--blue)" />
+          <text x="911" y="170" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--text)">xat/meta.py</text>
+          <text x="911" y="188" text-anchor="middle" font-size="12" fill="var(--muted)">@case_meta → pytest.mark</text>
 
-          <rect x="34" y="150" width="188" height="48" rx="8" fill="var(--surface)" stroke="var(--blue)" />
-          <text x="128" y="170" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--text)">xat/contract.py</text>
-          <text x="128" y="188" text-anchor="middle" font-size="12" fill="var(--muted)">ContractProvider / OMIT</text>
-
-          <rect x="236" y="150" width="188" height="48" rx="8" fill="var(--surface)" stroke="var(--blue)" />
-          <text x="330" y="170" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--text)">xat/case.py</text>
-          <text x="330" y="188" text-anchor="middle" font-size="12" fill="var(--muted)">BaseCase / @case_meta</text>
-
-          <rect x="438" y="150" width="188" height="48" rx="8" fill="var(--surface)" stroke="var(--blue)" />
-          <text x="532" y="170" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--text)">xat/http.py</text>
-          <text x="532" y="188" text-anchor="middle" font-size="12" fill="var(--muted)">request / HttpClient</text>
-
-          <rect x="640" y="150" width="188" height="48" rx="8" fill="var(--surface)" stroke="var(--blue)" />
-          <text x="734" y="170" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--text)">xat/wait.py</text>
-          <text x="734" y="188" text-anchor="middle" font-size="12" fill="var(--muted)">wait_until 异步轮询</text>
-
-          <rect x="842" y="150" width="184" height="48" rx="8" fill="var(--surface)" stroke="var(--blue)" />
-          <text x="934" y="170" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--text)">json_view / cache</text>
-          <text x="934" y="188" text-anchor="middle" font-size="12" fill="var(--muted)">JsonView / @memoize</text>
-
-          <!-- Layer 3: Execution & Isolation Kernel -->
           <rect x="16" y="228" width="1028" height="96" rx="12" fill="var(--amber-bg)" stroke="var(--amber)" stroke-width="1.5" />
-          <text x="34" y="252" font-size="13" font-weight="700" fill="var(--amber)">执行调度与进程隔离内核</text>
+          <text x="34" y="252" font-size="13" font-weight="700" fill="var(--amber)">L3 pytest11 插件层 + 标准测试底座</text>
+          <rect x="34" y="264" width="236" height="48" rx="8" fill="var(--surface)" stroke="var(--amber)" />
+          <text x="152" y="284" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--text)">pytest_plugin/plugin.py</text>
+          <text x="152" y="302" text-anchor="middle" font-size="12" fill="var(--muted)">选项注册 / 零警告动态 Marker</text>
+          <rect x="288" y="264" width="236" height="48" rx="8" fill="var(--surface)" stroke="var(--amber)" />
+          <text x="406" y="284" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--text)">pytest_plugin/fixtures.py</text>
+          <text x="406" y="302" text-anchor="middle" font-size="12" fill="var(--muted)">cleanup(LIFO) / xat_client</text>
+          <rect x="542" y="264" width="236" height="48" rx="8" fill="var(--surface)" stroke="var(--amber)" />
+          <text x="660" y="284" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--text)">pytest_plugin/collector.py</text>
+          <text x="660" y="302" text-anchor="middle" font-size="12" fill="var(--muted)">新五态归因 / xdist 跨进程聚合</text>
+          <rect x="796" y="264" width="230" height="48" rx="8" fill="var(--surface)" stroke="var(--amber)" />
+          <text x="911" y="284" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--text)">pytest + xdist + timeout</text>
+          <text x="911" y="302" text-anchor="middle" font-size="12" fill="var(--muted)">常驻进程池 / AST Diff / 超时</text>
 
-          <rect x="34" y="264" width="188" height="48" rx="8" fill="var(--surface)" stroke="var(--amber)" />
-          <text x="128" y="284" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--text)">xat/runner.py</text>
-          <text x="128" y="302" text-anchor="middle" font-size="12" fill="var(--muted)">参数校验与统一入口</text>
-
-          <rect x="236" y="264" width="188" height="48" rx="8" fill="var(--surface)" stroke="var(--amber)" />
-          <text x="330" y="284" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--text)">xat/_discovery.py</text>
-          <text x="330" y="302" text-anchor="middle" font-size="12" fill="var(--muted)">路径去重 / -k / --tag</text>
-
-          <rect x="438" y="264" width="188" height="48" rx="8" fill="var(--surface)" stroke="var(--amber)" />
-          <text x="532" y="284" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--text)">xat/_parallel.py</text>
-          <text x="532" y="302" text-anchor="middle" font-size="12" fill="var(--muted)">方法/文件级进程池调度</text>
-
-          <rect x="640" y="264" width="188" height="48" rx="8" fill="var(--surface)" stroke="var(--amber)" />
-          <text x="734" y="284" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--text)">xat/_worker.py</text>
-          <text x="734" y="302" text-anchor="middle" font-size="12" fill="var(--muted)">隔离发现与单任务执行</text>
-
-          <rect x="842" y="264" width="184" height="48" rx="8" fill="var(--surface)" stroke="var(--amber)" />
-          <text x="934" y="284" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--text)">xat/_deadline.py</text>
-          <text x="934" y="302" text-anchor="middle" font-size="12" fill="var(--muted)">原子进度与超时强杀</text>
-
-          <!-- Layer 4: Observability & Reports -->
           <rect x="16" y="342" width="1028" height="86" rx="12" fill="var(--green-bg)" stroke="var(--green)" stroke-width="1.5" />
-          <text x="34" y="366" font-size="13" font-weight="700" fill="var(--green)">可观测性、脱敏诊断与多格式报告输出</text>
-
-          <rect x="34" y="376" width="236" height="40" rx="8" fill="var(--surface)" stroke="var(--green)" />
-          <text x="152" y="401" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--text)">_http_log.py（日志与凭证脱敏）</text>
-
-          <rect x="288" y="376" width="236" height="40" rx="8" fill="var(--surface)" stroke="var(--green)" />
-          <text x="406" y="401" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--text)">result.py（JSON 报告 + 失败现场）</text>
-
-          <rect x="542" y="376" width="236" height="40" rx="8" fill="var(--surface)" stroke="var(--green)" />
-          <text x="660" y="401" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--text)">junit.py（CI JUnit XML 导出）</text>
-
-          <rect x="796" y="376" width="230" height="40" rx="8" fill="var(--surface)" stroke="var(--green)" />
-          <text x="911" y="401" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--text)">_console.py（终端分类汇总表）</text>
+          <text x="34" y="366" font-size="13" font-weight="700" fill="var(--green)">L4 可观测性与多格式报告层</text>
+          <rect x="34" y="376" width="310" height="40" rx="8" fill="var(--surface)" stroke="var(--green)" />
+          <text x="189" y="401" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--text)">http_capture.py（ContextVar 原样抓包）</text>
+          <rect x="372" y="376" width="310" height="40" rx="8" fill="var(--surface)" stroke="var(--green)" />
+          <text x="527" y="401" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--text)">result.py（schema_v3 JSON + 失败现场）</text>
+          <rect x="710" y="376" width="316" height="40" rx="8" fill="var(--surface)" stroke="var(--green)" />
+          <text x="868" y="401" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--text)">junit.py（CI JUnit XML + @case_meta 属性）</text>
         </svg>
       </div>
     </section>
 
-    <!-- Diagram 2: Execution Flow -->
     <section class="card">
-      <h2>2. xatrun 方法级并发执行流程图</h2>
-      <p>默认采用两阶段隔离执行（先独立子进程发现并筛选方法清单，再按 <code>-c N</code> 逐方法拉起子进程监督执行），彻底防止业务代码污染父进程或死循环卡死流水线。</p>
-      <div class="svg-wrap">
-        <svg viewBox="0 0 1060 330" role="img" aria-label="xatrun 并发执行流程图">
-          <defs>
-            <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-              <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--muted)" />
-            </marker>
-            <marker id="arr-rose" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-              <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--rose)" />
-            </marker>
-          </defs>
-
-          <!-- Step 1 -->
-          <rect x="18" y="40" width="154" height="96" rx="10" fill="var(--surface)" stroke="var(--blue)" stroke-width="2" />
-          <text x="95" y="66" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--blue)">1. 参数与路径校验</text>
-          <text x="95" y="88" text-anchor="middle" font-size="12" fill="var(--text)">discover() 路径去重</text>
-          <text x="95" y="106" text-anchor="middle" font-size="12" fill="var(--muted)">校验报告不覆盖 .py</text>
-          <text x="95" y="124" text-anchor="middle" font-size="12" fill="var(--muted)">异常退出码 Exit 2</text>
-
-          <line x1="172" y1="88" x2="212" y2="88" stroke="var(--muted)" stroke-width="1.8" marker-end="url(#arr)" />
-
-          <!-- Step 2 -->
-          <rect x="214" y="40" width="166" height="96" rx="10" fill="var(--surface)" stroke="var(--amber)" stroke-width="2" />
-          <text x="297" y="66" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--amber)">2. 隔离发现子进程</text>
-          <text x="297" y="88" text-anchor="middle" font-size="12" fill="var(--text)">mode=discover</text>
-          <text x="297" y="106" text-anchor="middle" font-size="12" fill="var(--muted)">按 -k / --tag 过滤方法</text>
-          <text x="297" y="124" text-anchor="middle" font-size="12" fill="var(--muted)">导入失败单列不阻断</text>
-
-          <line x1="380" y1="88" x2="420" y2="88" stroke="var(--muted)" stroke-width="1.8" marker-end="url(#arr)" />
-
-          <!-- Step 3 -->
-          <rect x="422" y="24" width="212" height="128" rx="10" fill="var(--surface)" stroke="var(--indigo)" stroke-width="2" />
-          <text x="528" y="50" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--indigo)">3. 方法级并发 Worker (-c N)</text>
-          <text x="528" y="72" text-anchor="middle" font-size="12" fill="var(--text)">SETUP → TEST → TEARDOWN</text>
-          <text x="528" y="90" text-anchor="middle" font-size="12" fill="var(--text)">→ CLEANUP (逆序执行)</text>
-          <text x="528" y="110" text-anchor="middle" font-size="12" fill="var(--muted)">ContractProvider 拼装请求</text>
-          <text x="528" y="128" text-anchor="middle" font-size="12" fill="var(--muted)">ContextVar 捕获脱敏 HTTP</text>
-          <text x="528" y="144" text-anchor="middle" font-size="12" fill="var(--muted)">每步原子写入 .progress</text>
-
-          <line x1="634" y1="88" x2="674" y2="88" stroke="var(--muted)" stroke-width="1.8" marker-end="url(#arr)" />
-
-          <!-- Step 4 -->
-          <rect x="676" y="40" width="166" height="96" rx="10" fill="var(--surface)" stroke="var(--green)" stroke-width="2" />
-          <text x="759" y="66" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--green)">4. 严格验签与汇总</text>
-          <text x="759" y="88" text-anchor="middle" font-size="12" fill="var(--text)">RunResult.from_dict()</text>
-          <text x="759" y="106" text-anchor="middle" font-size="12" fill="var(--muted)">核对方法身份与计数</text>
-          <text x="759" y="124" text-anchor="middle" font-size="12" fill="var(--muted)">失败用例保留 HTTP 摘要</text>
-
-          <line x1="842" y1="88" x2="882" y2="88" stroke="var(--muted)" stroke-width="1.8" marker-end="url(#arr)" />
-
-          <!-- Step 5 -->
-          <rect x="884" y="40" width="158" height="96" rx="10" fill="var(--surface)" stroke="var(--green)" stroke-width="2" />
-          <text x="963" y="66" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--green)">5. 多格式原子落盘</text>
-          <text x="963" y="88" text-anchor="middle" font-size="12" fill="var(--text)">终端分类汇总表</text>
-          <text x="963" y="106" text-anchor="middle" font-size="12" fill="var(--muted)">JSON 报告 (给 AI 诊断)</text>
-          <text x="963" y="124" text-anchor="middle" font-size="12" fill="var(--muted)">JUnit XML (给 CI 看板)</text>
-
-          <!-- Timeout & Crash Supervision Branch -->
-          <path d="M 528 152 L 528 214" fill="none" stroke="var(--rose)" stroke-width="1.8" stroke-dasharray="5,4" marker-end="url(#arr-rose)" />
-          <rect x="332" y="216" width="392" height="92" rx="10" fill="var(--rose-bg)" stroke="var(--rose)" stroke-width="1.5" />
-          <text x="528" y="242" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--rose)">父进程 20ms 轮询监督：超时 / 进程崩溃兜底</text>
-          <text x="528" y="264" text-anchor="middle" font-size="12" fill="var(--text)">超过 --case-timeout（默认 300s）→ 强杀子进程，记 TIMEOUT_ERROR</text>
-          <text x="528" y="284" text-anchor="middle" font-size="12" fill="var(--text)">Worker 崩溃或报告损坏 → 记 SYSTEM_ERROR，标记 complete=false，其余任务继续</text>
-          <path d="M 724 262 L 759 262 L 759 138" fill="none" stroke="var(--rose)" stroke-width="1.8" stroke-dasharray="5,4" marker-end="url(#arr-rose)" />
-        </svg>
-      </div>
-    </section>
-
-    <!-- Section 3: Key Design Contracts -->
-    <section class="card">
-      <h2>3. 核心结果状态与团队接入要点</h2>
-      <div class="grid-3">
-        <div class="mini">
-          <h3>五类结果状态（CaseRunState）</h3>
-          <p><code>SUCCESS(0)</code>、<code>ASSERT_ERROR(1)</code>、<code>SCRIPT_ERROR(2)</code>、<code>SYSTEM_ERROR(3)</code>、<code>TIMEOUT_ERROR(4)</code>。<code>wait_until</code> 超时归类为 <code>ASSERT_ERROR</code>，与进程卡死 <code>TIMEOUT_ERROR</code> 明确分离。</p>
-        </div>
-        <div class="mini">
-          <h3>契约层接入（Schema + Patch）</h3>
-          <p>中小团队开箱使用 <code>JsonTemplateProvider</code>；大厂 Protobuf/Thrift 团队按 <code>proto_provider_example.py</code> 实现 <code>ContractProvider</code>，上层剧本统一只传业务差异字段。</p>
-        </div>
-        <div class="mini">
-          <h3>安全脱敏与每日回归</h3>
-          <p>控制台通过 <code>--redact-http</code> 脱敏，JSON 报告失败摘要默认脱敏；配合 <code>--tag regression</code> 与 <code>--junit-xml</code> 直接接入 Jenkins / GitHub Actions 每日回归。</p>
-        </div>
-      </div>
-
+      <h2>2. 新五态归因速查表</h2>
       <table>
         <thead>
-          <tr>
-            <th>退出码</th>
-            <th>语义</th>
-            <th>常见触发场景</th>
-          </tr>
+          <tr><th>CaseRunState</th><th>值</th><th>涵盖场景</th><th>归因指向</th></tr>
         </thead>
         <tbody>
-          <tr><td><code>0</code></td><td>执行无失败</td><td>全部方法通过（或仅含 unittest <code>skip</code> / <code>expectedFailure</code> 备注）</td></tr>
-          <tr><td><code>1</code></td><td>存在失败或异常</td><td>断言失败、脚本异常、方法超时、导入/fixture/清理失败或报告写入失败</td></tr>
-          <tr><td><code>2</code></td><td>参数或路径无效</td><td>路径不存在、并发数非正整数、报告路径试图覆盖 <code>.py</code> 源码</td></tr>
-          <tr><td><code>3</code></td><td>未收集到用例</td><td>空目录，或 <code>-k</code> / <code>--tag</code> 过滤后无匹配方法</td></tr>
-          <tr><td><code>130</code></td><td>用户中断</td><td>收到 <code>SIGINT</code>，终止活动子进程并标记 <code>complete=false</code></td></tr>
+          <tr><td><code>SUCCESS</code></td><td>0</td><td>全部阶段执行通过（报告自动清空 <code>http_exchanges</code>）</td><td>无需动作</td></tr>
+          <tr><td><code>ASSERT_ERROR</code></td><td>1</td><td>原生 <code>assert</code> 失败、<code>ResponseContractError</code>、<code>wait_until</code> 超时</td><td>服务端业务 / 契约 Bug</td></tr>
+          <tr><td><code>CONNECT_ERROR</code></td><td>2</td><td>连接拒绝、DNS/SSL 错、HTTP 请求超时、挂起在 HTTP 上的用例超时</td><td>测试环境 / 网络 / 下游不可用</td></tr>
+          <tr><td><code>SCRIPT_ERROR</code></td><td>3</td><td><code>KeyError</code>/<code>TypeError</code>、<code>RequestContractError</code>、Fixture 错、脚本死循环超时</td><td>测试脚本 / AI 生成缺陷</td></tr>
+          <tr><td><code>SYSTEM_ERROR</code></td><td>4</td><td><code>xdist</code> Worker 崩溃、中断、报告写盘失败</td><td>CI / 执行器基础设施故障</td></tr>
         </tbody>
       </table>
     </section>
-
   </div>
 </body>
 </html>
